@@ -1,0 +1,32 @@
+name: Build and audit Windows release
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.403'
+      - name: Audit public source
+        shell: pwsh
+        run: python scripts/audit.py --source
+      - name: Build, test, publish and package
+        shell: pwsh
+        run: ./scripts/build.ps1
+      - name: Audit release payload
+        shell: pwsh
+        run: python scripts/audit.py --binary artifacts/publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChronosWidgets-win-x64
+          path: |
+            artifacts/*setup.exe
+            artifacts/SHA256SUMS.txt
+          if-no-files-found: error

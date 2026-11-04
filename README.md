@@ -1,0 +1,88 @@
+<p align="center"><img src="src/ChronosWidgets/Assets/logo.png" width="96" alt="Chronos Widgets" /></p>
+
+<h1 align="center">Chronos Widgets</h1>
+<p align="center">让课表、设备与日常信息，成为桌面的一部分。</p>
+<p align="center"><a href="https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases/latest">下载安装包</a> · <a href="docs/GETTING_STARTED.md">使用说明</a> · <a href="docs/API_COMPATIBILITY.md">接口兼容</a> · <a href="docs/VALIDATION.md">验证记录</a></p>
+
+Chronos Widgets 是连接自托管 [Chronos Monitoring](https://github.com/Jimmy-xuzimo/Chronos-Monitoring) 的 Windows 桌面应用。每个组件独立移动、缩放和固定；业务数据从自己的服务器读取，不把课程、设备历史或资讯存成本地数据库。
+
+**首版：Windows 11 x64、简体中文、单服务器、只读详情、Apache 2.0。** 这不是 Windows 系统“小组件”面板的扩展，而是独立托盘应用。无需修改现有采集器，也无需预先安装 .NET 运行时。
+
+![浅色组件演示，全部为虚构数据](docs/images/widgets-light.png)
+![深色组件演示，全部为虚构数据](docs/images/widgets-dark.png)
+
+## 可以放在桌面上的内容
+
+| 组件 | 桌面内容 | 详情 |
+|---|---|---|
+| 当前／下一节课 | 课程、倒计时、教室；无课时查找最近课程 | 日、周、月课表，教师、节次和备注 |
+| 今日课表 | 今日课程与进行状态 | 当日完整安排 |
+| 单设备监控 | CPU、内存、磁盘、网络，较大尺寸显示 24h 趋势 | 1h／24h／7d／30d、每核 CPU、存储、网卡、进程 |
+| 网站与证书 | 单站或汇总，状态、响应时间、证书剩余天数 | HTTP、证书到期时间、24h 故障记录和可用率 |
+| 项目进展 | 公开 PR／仓库摘要，指定仓库、进行中和待关注筛选 | 仓库、CI、审阅、PR 状态与版本 |
+| AI 资讯 | 最新一期，按分类选择 | 按日期、分类和标题浏览，打开原文 |
+| 常用入口 | 收藏优先或指定分类，矢量图标 | 搜索完整入口 |
+| 时间与天气 | UTC+8 秒级时钟、日期、服务器配置地点的天气 | 接口提供的实况与预报 |
+| 提醒 | 尚未恢复的异常 | 提醒及恢复记录 |
+
+设备使用 `/api/nodes` 的稳定 ID，数量与名称均不写死；同一设备可添加多个组件。绑定对象删除后会提示失去绑定，不会悄悄切换到其他设备。日历中的全天和时间待定事件可查看，但不参与倒计时。
+
+## 桌面操作
+
+- 标题栏拖动，右下角缩放；小、中、大预设为 240×144、320×224、400×320 DIP。
+- 位置锁定、始终置顶和鼠标穿透分别控制。右键或管理器均可设置。
+- 默认尝试贴在桌面，正常应用覆盖在组件上方。桌面层不可用或 DPI 不匹配时回退为普通浮窗，管理器显示实际状态。
+- 支持 12 DIP 吸附、单组件删除、十秒撤销、全局隐藏、锁定和恢复操作。
+- 不小心开启穿透后，通过系统托盘“解锁并恢复鼠标操作”，或 **Ctrl+Alt+Shift+W** 打开管理器。快捷键冲突时仍可用托盘。
+- 十套配色均提供深浅模式；工业废土使用独立的小圆角和锈橙强调。背景透明度 0–100%，默认 25%，文字保持不透明。
+- 不持续抓取桌面。玻璃感来自透明渐变、高光和阴影，不承诺实时折射桌面图像。
+
+## 安装与连接
+
+1. 从 [Releases](https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases) 下载 `ChronosWidgets-1.0.0-win-x64-setup.exe`，可用同页 SHA256 校验。
+2. 当前用户安装，无需管理员权限。安装后打开“连接”，填写自己的 **HTTPS 工作台根地址**、网页账号和密码。
+3. 可选择 Windows DPAPI 加密保存登录信息，下次启动自动恢复。也可先使用离线虚构演示。
+4. 添加组件并选择设备／网站／分类。课程订阅、采集器、天气地点、GitHub 凭据和资讯源在工作台网页维护。
+
+安装包未进行商业代码签名。请核对仓库、发行页与文件哈希；程序不要求关闭 Windows 安全功能。
+
+升级直接安装新版本，保留布局。卸载始终清除默认数据目录中的加密登录信息，可选择保留布局；静默卸载默认保留布局。自定义 `--data-dir` 是开发用途，需自行清除该目录的凭据。
+
+## 数据与隐私
+
+统一数据中心去重轮询，同设备多个组件共享请求。设备简报 10 秒，历史 60 秒，课表／网站／提醒 60 秒，GitHub／资讯／天气 5 分钟；读取的是服务器缓存，不触发服务端采集。详情打开后才读取详细设备指标。
+
+锁屏／休眠时暂停，恢复后刷新；全部视图隐藏时暂停轮询。网络异常保留内存旧内容并标记同步状态；更换账户或退出登录立即清空内容。会话失效只进行一次自动重登，限流后暂停重试。
+
+本地 `%LOCALAPPDATA%\ChronosWidgets` 仅保存布局／外观、DPAPI 加密登录信息和不含业务正文的错误类型记录。布局导出额外移除设备／网站绑定、筛选、名称和显示器标识，导入后重新绑定。没有遥测、云同步或第三方账号服务；手动检查更新会请求 GitHub，打开原文／入口会调用默认浏览器。
+
+更多信息见 [安全说明](SECURITY.md)、[架构](docs/ARCHITECTURE.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
+
+## 本地构建
+
+需要 Windows、[.NET SDK 10.0.403](https://dotnet.microsoft.com/download/dotnet/10.0) 以及官方 [Inno Setup 6 或更高](https://jrsoftware.org/isinfo.php)。不依赖第三方 WPF UI 包。
+
+```powershell
+git clone https://github.com/Jimmy-xuzimo/Chronos-Widgets.git
+cd Chronos-Widgets
+./scripts/build.ps1
+# 自定义工具位置：
+./scripts/build.ps1 -Dotnet C:/toolchain/dotnet.exe -Iscc 'C:/toolchain/Inno Setup 6/ISCC.exe'
+```
+
+输出在 `artifacts/`，包含自带运行时的安装包和 `SHA256SUMS.txt`。也可用 `-SkipInstaller` 仅生成运行目录。CI 执行相同测试、构建和公开文件检查，Actions 产物不等于正式 Release；以发行页为准。
+
+```powershell
+dotnet run --project tests/ChronosWidgets.Tests -c Release
+dotnet run --project src/ChronosWidgets -- --demo --data-dir .runtime/demo
+```
+
+测试和演示中的账号、域名、课程与设备全部虚构。公开源码与构建产物均检查，不包含生产配置、会话、订阅、采集器上报 Token 或私人数据。
+
+## 范围与验证边界
+
+首版不包含 ARM64、Windows 10 专门适配、多服务器、第三方插件、日历写回、服务器控制、自动安装更新或各虚拟桌面独立布局。不同 Windows 外壳、壁纸程序和混合 DPI 环境可能影响桌面挂载。已测与未测场景逐项记录在 [VALIDATION.md](docs/VALIDATION.md)，不会把模拟测试当作多屏硬件实测。
+
+## 许可
+
+本项目按 [Apache License 2.0](LICENSE) 发布，版权信息见 [NOTICE](NOTICE)。.NET 运行时及安装器分别遵循其自身许可；不包含上游工作台后端或采集器源码。

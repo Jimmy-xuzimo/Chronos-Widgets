@@ -1,0 +1,563 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Security.Principal;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Interop;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+
+namespace ChronosWidgets;
+public sealed class App : System.Windows.Application
+{
+    public static App CurrentApp => (App)Current;
+    public Storage Store { get; private set; } = null!;
+    public AppSettings Settings { get; private set; } = new();
+    public DataHub Hub { get; private set; } = null!;
+    public ManagerWindow Manager { get; private set; } = null!;
+
+    public new readonly Dictionary<string, WidgetWindow> Windows = new();
+    readonly List<DetailsWindow> _details = new();
+    Forms.NotifyIcon? _tray;
+    Mutex? _mutex;
+    CancellationTokenSource _stop = new();
+    string _pipe = "";
+    bool _hidden, _locked, _suspended, _exiting;
+    WidgetConfig? _removed;
+    DateTimeOffset _undoUntil;
+    public bool Exiting => _exiting;
+    public string HotkeyStatus { get; private set; } = "";
+    public string Message { get; set; } = "";
+
+    public event Action? ConfigurationChanged;
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        var app = new App
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown
+        };
+        app.Startup += async (_, _) => await app.Start(args);
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            try
+            {
+                if (app.Store != null)
+                    File.AppendAllText(Path.Combine(app.Store.DirectoryPath, "error.log"), DateTimeOffset.Now.ToString("O") + " " + e.Exception.GetType().Name + Environment.NewLine);
+            }
+            catch
+            {
+            }
+
+            e.Handled = true;
+            MessageBox.Show("操作未完成，请打开管理器重试。若持续出现，请查看本机错误类型记录。", "Chronos Widgets", MessageBoxButton.OK, MessageBoxImage.Information);
+        };
+        app.Run();
+    }
+
+    async Task Start(string[] args)
+    {
+        string? dir = null;
+        int at = Array.IndexOf(args, "--data-dir");
+        if (at >= 0 && at + 1 < args.Length)
+            dir = Path.GetFullPath(args[at + 1]);
+        Store = new(dir);
+        _pipe = "ChronosWidgets-" + WindowsIdentity.GetCurrent().User!.Value.Replace('-', '_') + (dir == null ? "" : "-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(dir)))[..8]);
+        if (args.Contains("--shutdown"))
+        {
+            await SendCommand("exit");
+            Shutdown();
+            return;
+        }
+
+        _mutex = new Mutex(true, @"Local\" + _pipe, out bool first);
+        if (!first)
+        {
+            await SendCommand("show");
+            Shutdown();
+            return;
+        }
+
+        _ = Listen();
+        Settings = Store.Load();
+        Hub = new(() => Settings);
+        Hub.Changed += _ => Manager?.RefreshStatus();
+        Hub.AuthenticationLost += () =>
+        {
+            Store.ClearSecret();
+            foreach (var d in _details.ToArray())
+                d.Close();
+            Manager?.ShowConnection();
+        };
+        Hub.Clock += Tick;
+        Manager = new(this);
+        MainWindow = Manager;
+        Manager.SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(Manager).Handle;
+            var taskbar = Native.RegisterWindowMessage("TaskbarCreated");
+            HwndSource.FromHwnd(handle)?.AddHook((IntPtr h, int message, IntPtr w, IntPtr l, ref bool handled) =>
+            {
+                if (message == taskbar)
+                    Dispatcher.InvokeAsync(() =>
+                    {
+                        foreach (var window in Windows.Values)
+                            window.RestoreDesktop();
+                    });
+                if (message == 0x312 && w.ToInt32() == 1)
+                {
+                    ShowManager();
+                    handled = true;
+                }
+
+                return IntPtr.Zero;
+            });
+            HotkeyStatus = Native.RegisterHotKey(handle, 1, 0x4007, 0x57) ? "Ctrl + Alt + Shift + W 打开管理器" : "快捷键被占用，请使用托盘打开管理器";
+        };
+        SetupTray();
+        Manager.Show();
+        if (args.Contains("--background"))
+            Manager.Hide();
+        foreach (var w in Settings.Widgets)
+            CreateWindow(w);
+        SystemEvents.SessionSwitch += OnSession;
+        SystemEvents.PowerModeChanged += OnPower;
+        SystemEvents.DisplaySettingsChanged += OnDisplays;
+        if (args.Contains("--demo"))
+        {
+            await Hub.StartAsync(null, true);
+            if (Settings.Widgets.Count == 0)
+                Recommended();
+            Manager.ShowWidgets();
+        }
+        else if (Store.ReadSecret()is LoginSecret saved)
+        {
+            try
+            {
+                var api = new ApiClient(saved.Origin);
+                api.Persist = Store.SaveSecret;
+                await api.RestoreAsync(saved);
+                await Hub.StartAsync(api, false);
+            }
+            catch
+            {
+                Message = "自动登录未完成，请检查网络或重新登录";
+                Manager.ShowConnection();
+            }
+        }
+
+        Manager.RefreshStatus();
+        if (args.Contains("--validate") && args.Contains("--demo") && dir != null)
+            await Diagnostics.Run(this);
+    }
+
+    async Task SendCommand(string command)
+    {
+        try
+        {
+            using var p = new NamedPipeClientStream(".", _pipe, PipeDirection.Out, PipeOptions.Asynchronous);
+            await p.ConnectAsync(1500);
+            using var writer = new StreamWriter(p)
+            {
+                AutoFlush = true
+            };
+            await writer.WriteLineAsync(command);
+        }
+        catch
+        {
+        }
+    }
+
+    async Task Listen()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            try
+            {
+                using var p = new NamedPipeServerStream(_pipe, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await p.WaitForConnectionAsync(_stop.Token);
+                using var reader = new StreamReader(p);
+                var buffer = new char[16];
+                int n = await reader.ReadAsync(buffer.AsMemory(), _stop.Token);
+                string command = new string (buffer, 0, n).Trim();
+                _ = Dispatcher.InvokeAsync(() =>
+                {
+                    if (command == "exit")
+                        ExitApp();
+                    else if (command == "show")
+                        ShowManager();
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                await Task.Delay(500);
+            }
+        }
+    }
+
+    void SetupTray()
+    {
+        _tray = new Forms.NotifyIcon
+        {
+            Visible = true,
+            Text = "Chronos Widgets",
+            Icon = new System.Drawing.Icon(GetResourceStream(new Uri("pack://application:,,,/ChronosWidgets;component/Assets/app.ico")).Stream)
+        };
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("打开管理器", null, (_, _) => ShowManager());
+        menu.Items.Add("显示／隐藏全部", null, (_, _) => ToggleVisibility());
+        menu.Items.Add("解锁并恢复鼠标操作", null, (_, _) => UnlockAll());
+        menu.Items.Add("锁定全部位置", null, (_, _) => LockAll());
+        menu.Items.Add("退出", null, (_, _) => ExitApp());
+        _tray.ContextMenuStrip = menu;
+        _tray.DoubleClick += (_, _) => ShowManager();
+    }
+
+    public Skin Skin => new(Settings.Theme, Settings.Dark);
+
+    public void ShowManager()
+    {
+        Manager.Show();
+        if (Manager.WindowState == WindowState.Minimized)
+            Manager.WindowState = WindowState.Normal;
+        Manager.Activate();
+    }
+
+    public void Save()
+    {
+        Store.Save(Settings);
+        ConfigurationChanged?.Invoke();
+        Manager?.RefreshStatus();
+    }
+
+    public void ApplyAppearance()
+    {
+        Save();
+        foreach (var w in Windows.Values)
+            w.Apply();
+        Manager.ApplyTheme();
+        foreach (var d in _details)
+            d.ApplyTheme();
+    }
+
+    public void Add(WidgetKind kind)
+    {
+        if (Settings.Widgets.Count >= 50)
+        {
+            Message = "最多添加 50 个组件";
+            Manager.RefreshStatus();
+            return;
+        }
+
+        var display = Display.All().First();
+        var w = new WidgetConfig
+        {
+            Kind = kind,
+            Monitor = display.Id
+        };
+        PlaceNew(w);
+        Settings.Widgets.Add(w);
+        CreateWindow(w);
+        Save();
+        Edit(w);
+    }
+
+    void PlaceNew(WidgetConfig w)
+    {
+        var display = Display.Resolve(w.Monitor);
+        double height = display.Work.Height / display.Scale, width = display.Work.Width / display.Scale;
+        w.X = Math.Max(12, width - w.Width - 24);
+        w.Y = 24;
+        for (int i = 0; i < 100; i++)
+        {
+            var rect = new Rect(w.X, w.Y, w.Width + 12, w.Height + 12);
+            if (!Settings.Widgets.Any(v => v.Monitor == w.Monitor && rect.IntersectsWith(new Rect(v.X, v.Y, v.Width, v.Height))))
+                break;
+            w.Y += w.Height + 12;
+            if (w.Y + w.Height > height - 12)
+            {
+                w.Y = 24;
+                w.X = Math.Max(0, w.X - w.Width - 12);
+            }
+        }
+    }
+
+    void CreateWindow(WidgetConfig w)
+    {
+        var window = new WidgetWindow(this, w);
+        Windows[w.Id] = window;
+        DesktopAttachment.Show(window, w.Topmost);
+    }
+
+    public void Recommended()
+    {
+        if (Settings.Widgets.Count > 0 && MessageBox.Show("用推荐布局替换当前组件？这只改变本机布局。", "Chronos Widgets", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+            return;
+        foreach (var window in Windows.Values)
+            window.Destroy();
+        Windows.Clear();
+        Settings.Widgets.Clear();
+        var types = new List<WidgetConfig>
+        {
+            new()
+            {
+                Kind = WidgetKind.NextClass
+            }
+        };
+        types.AddRange(Hub.Overview.Rows("nodes").Take(3).Select(n => new WidgetConfig { Kind = WidgetKind.Device, Binding = n.S("id") }));
+        types.Add(new() { Kind = WidgetKind.Website });
+        types.Add(new() { Kind = WidgetKind.ClockWeather });
+        var display = Display.All().First();
+        foreach (var w in types)
+        {
+            w.Monitor = display.Id;
+            PlaceNew(w);
+            Settings.Widgets.Add(w);
+            CreateWindow(w);
+        }
+
+        Save();
+        Manager.ShowWidgets();
+    }
+
+    public void Remove(WidgetConfig w)
+    {
+        _removed = w.Copy();
+        _undoUntil = DateTimeOffset.UtcNow.AddSeconds(10);
+        Settings.Widgets.Remove(w);
+        if (Windows.Remove(w.Id, out var window))
+            window.Destroy();
+        Save();
+        Manager.ShowWidgets();
+        Message = "已删除组件，十秒内可撤销";
+        Manager.RefreshStatus();
+    }
+
+    public void Undo()
+    {
+        if (_removed == null || DateTimeOffset.UtcNow > _undoUntil)
+        {
+            Message = "没有可撤销的删除";
+            Manager.RefreshStatus();
+            return;
+        }
+
+        var w = _removed;
+        _removed = null;
+        Settings.Widgets.Add(w);
+        CreateWindow(w);
+        Save();
+        Manager.ShowWidgets();
+    }
+
+    public void Edit(WidgetConfig w)
+    {
+        ShowManager();
+        new WidgetEditor(this, w)
+        {
+            Owner = Manager
+        }.ShowDialog();
+        Manager.ShowWidgets();
+    }
+
+    public void UpdateWidget(WidgetConfig original, WidgetConfig next)
+    {
+        int index = Settings.Widgets.IndexOf(original);
+        if (index < 0)
+            return;
+        if (Windows.Remove(original.Id, out var old))
+            old.Destroy();
+        Settings.Widgets[index] = next;
+        CreateWindow(next);
+        Save();
+    }
+
+    public void OpenDetails(WidgetConfig w)
+    {
+        if (!Hub.Connected)
+        {
+            ShowManager();
+            Manager.ShowConnection();
+            return;
+        }
+
+        var existing = _details.FirstOrDefault(d => d.WidgetId == w.Id);
+        if (existing != null)
+        {
+            existing.Show();
+            existing.Activate();
+            return;
+        }
+
+        var details = new DetailsWindow(this, w);
+        _details.Add(details);
+        details.Closed += (_, _) => _details.Remove(details);
+        details.Show();
+    }
+
+    public void ToggleVisibility()
+    {
+        _hidden = !_hidden;
+        Tick();
+        Manager.RefreshStatus();
+    }
+
+    public void LockAll()
+    {
+        foreach (var c in Settings.Widgets)
+        {
+            c.Locked = true;
+            Windows[c.Id].Apply();
+        }
+
+        Save();
+        Manager.ShowWidgets();
+    }
+
+    public void UnlockAll()
+    {
+        _hidden = false;
+        foreach (var c in Settings.Widgets)
+        {
+            c.Locked = false;
+            c.ClickThrough = false;
+            Windows[c.Id].Apply(true);
+            Windows[c.Id].SetVisible(true);
+        }
+
+        Save();
+        ShowManager();
+        Manager.ShowWidgets();
+    }
+
+    void Tick()
+    {
+        bool any = false;
+        foreach (var w in Windows.Values)
+        {
+            bool show = !_hidden && !_locked && !_suspended && !(w.Config.Topmost && Settings.AvoidFullscreen && Native.FullscreenOn(Display.Resolve(w.Config.Monitor)));
+            w.SetVisible(show);
+            any |= show;
+        }
+
+        Hub.Paused = _locked || _suspended;
+        Hub.ConsumersVisible = any || Manager.IsVisible || _details.Any(d => d.IsVisible);
+    }
+
+    void OnSession(object sender, SessionSwitchEventArgs e) => Dispatcher.InvokeAsync(() =>
+    {
+        _locked = e.Reason == SessionSwitchReason.SessionLock;
+        Tick();
+        if (!_locked)
+            Hub.Refresh();
+    });
+    void OnPower(object sender, PowerModeChangedEventArgs e) => Dispatcher.InvokeAsync(() =>
+    {
+        if (e.Mode == PowerModes.Suspend)
+            _suspended = true;
+        else if (e.Mode == PowerModes.Resume)
+            _suspended = false;
+        Tick();
+        if (e.Mode == PowerModes.Resume && !_locked)
+            Hub.Refresh();
+    });
+    void OnDisplays(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
+    {
+        Display.Invalidate();
+        foreach (var w in Windows.Values)
+            w.RestoreDesktop();
+    });
+    public async Task Connect(string server, string username, string password, bool remember)
+    {
+        foreach (var d in _details.ToArray())
+            d.Close();
+        Hub.Clear();
+        Store.ClearSecret();
+        var api = new ApiClient(server);
+        if (remember)
+            api.Persist = Store.SaveSecret;
+        else
+            Store.ClearSecret();
+        try
+        {
+            await api.LoginAsync(username, password);
+            await Hub.StartAsync(api, false);
+            Message = "已连接自己的工作台";
+        }
+        catch
+        {
+            api.Dispose();
+            throw;
+        }
+
+        Manager.ShowWidgets();
+    }
+
+    public async Task Demo()
+    {
+        foreach (var d in _details.ToArray())
+            d.Close();
+        await Hub.StartAsync(null, true);
+        if (Settings.Widgets.Count == 0)
+            Recommended();
+        Manager.ShowWidgets();
+    }
+
+    public async Task Logout()
+    {
+        foreach (var d in _details.ToArray())
+            d.Close();
+        var client = Hub.Client;
+        Store.ClearSecret();
+        Hub.Clear(false);
+        Manager.ShowConnection();
+        if (client != null)
+        {
+            await client.LogoutAsync();
+            client.Dispose();
+        }
+    }
+
+    public void Import(AppSettings settings)
+    {
+        foreach (var w in Windows.Values)
+            w.Destroy();
+        Windows.Clear();
+        Settings = settings;
+        foreach (var c in Settings.Widgets)
+            CreateWindow(c);
+        Save();
+        Manager.ApplyTheme();
+        Manager.ShowWidgets();
+    }
+
+    public void ExitApp()
+    {
+        if (_exiting)
+            return;
+        _exiting = true;
+        _stop.Cancel();
+        SystemEvents.SessionSwitch -= OnSession;
+        SystemEvents.PowerModeChanged -= OnPower;
+        SystemEvents.DisplaySettingsChanged -= OnDisplays;
+        foreach (var w in Windows.Values.ToArray())
+            w.Destroy();
+        foreach (var d in _details.ToArray())
+            d.Close();
+        if (Manager != null)
+            Native.UnregisterHotKey(new WindowInteropHelper(Manager).Handle, 1);
+        Hub?.Dispose();
+        _tray?.Dispose();
+        _mutex?.Dispose();
+        Shutdown();
+    }
+}

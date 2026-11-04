@@ -1,0 +1,76 @@
+{
+  "version": "1.0.0",
+  "os": "10.0.26300.0",
+  "durationSeconds": 37.3947677,
+  "displays": [
+    {
+      "width": 3000,
+      "height": 1920,
+      "scale": 1.75
+    }
+  ],
+  "results": [
+    {
+      "kind": "NextClass",
+      "detailLoaded": true
+    },
+    {
+      "kind": "Today",
+      "detailLoaded": true
+    },
+    {
+      "kind": "Device",
+      "detailLoaded": true
+    },
+    {
+      "kind": "Website",
+      "detailLoaded": true
+    },
+    {
+      "kind": "Projects",
+      "detailLoaded": true
+    },
+    {
+      "kind": "News",
+      "detailLoaded": true
+    },
+    {
+      "kind": "Entries",
+      "detailLoaded": true
+    },
+    {
+      "kind": "ClockWeather",
+      "detailLoaded": true
+    },
+    {
+      "kind": "Alerts",
+      "detailLoaded": true
+    },
+    {
+      "topmost": true,
+      "through": true,
+      "recovered": true,
+      "desktop": "\u5DF2\u8D34\u5728\u684C\u9762"
+    },
+    {
+      "visibleAfterInvalidPosition": true
+    },
+    {
+      "widgets": 6,
+      "seconds": 15.0024788,
+      "cpuPercentOfMachine": 0.876590486055631,
+      "workingSetMiB": 408.47265625,
+      "privateMiB": 304.0234375,
+      "requests": 7
+    },
+    {
+      "widgets": 20,
+      "seconds": 15.0002005,
+      "cpuPercentOfMachine": 0.4079802416353681,
+      "workingSetMiB": 523.46484375,
+      "privateMiB": 407.84375,
+      "requests": 7
+    }
+  ],
+  "errors": []
+}

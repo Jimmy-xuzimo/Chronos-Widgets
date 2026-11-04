@@ -1,0 +1,8 @@
+{
+  "upgradeExit": 0,
+  "layoutPreservedOnUpgrade": true,
+  "uninstallExit": 0,
+  "credentialsRemoved": true,
+  "layoutPreservedOnSilentUninstall": true,
+  "programRemoved": true
+}

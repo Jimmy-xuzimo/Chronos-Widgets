@@ -1,0 +1,14 @@
+**/bin/
+**/obj/
+artifacts/
+.runtime/
+*.user
+*.log
+*.pfx
+*.snk
+*.exe
+*.zip
+*.sqlite*
+credentials.dat
+settings.json
+.env*

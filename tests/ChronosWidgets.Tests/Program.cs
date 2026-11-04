@@ -1,0 +1,473 @@
+using System.IO;
+using ChronosWidgets;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+public static class Checks
+{
+    static int passed;
+    static void Check(bool ok, string label)
+    {
+        if (!ok)
+            throw new Exception(label);
+        passed++;
+        Console.WriteLine("PASS " + label);
+    }
+
+    static void Reject(Action f, string label)
+    {
+        try
+        {
+            f();
+        }
+        catch
+        {
+            Check(true, label);
+            return;
+        }
+
+        Check(false, label);
+    }
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        int result = 1;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        async Task Execute()
+        {
+            try
+            {
+                await RunAll(args);
+                result = 0;
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("FAIL " + e.GetType().Name + ": " + e.Message);
+            }
+            finally
+            {
+                dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+            }
+        }
+
+        _ = Execute();
+        Dispatcher.Run();
+        return result;
+    }
+
+    static async Task RunAll(string[] args)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ChronosWidgets-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var settings = new AppSettings
+            {
+                Widgets = new()
+                {
+                    new()
+                    {
+                        Kind = WidgetKind.Device,
+                        Binding = "private-node",
+                        Filter = "private-repo",
+                        Title = "private-title",
+                        Monitor = "private-monitor",
+                        Locked = true,
+                        Topmost = true,
+                        ClickThrough = true
+                    }
+                }
+            };
+            var store = new Storage(dir);
+            store.Save(settings);
+            var restored = store.Load();
+            Check(restored.Widgets[0].Binding == "private-node" && restored.Widgets[0].Topmost && restored.Widgets[0].Locked, "layout roundtrip and independent flags");
+            var export = Storage.Export(settings);
+            Check(!export.Contains("private-") && !export.Contains("Password"), "layout export strips bindings labels monitors and credentials");
+            Check(Storage.Import(export).Widgets.Count == 1, "safe import");
+            Reject(() => Storage.Import("{\"SchemaVersion\":2}"), "future schema rejected");
+            Reject(() => Storage.Import("{\"Widgets\":null}"), "null list rejected");
+            Reject(() => Storage.Import("{\"Widgets\":[null]}"), "null widget rejected");
+            var bad = new AppSettings
+            {
+                Widgets = new()
+                {
+                    new()
+                    {
+                        Id = "duplicate"
+                    },
+                    new()
+                    {
+                        Id = "duplicate"
+                    }
+                }
+            };
+            Reject(bad.Validate, "duplicate IDs rejected");
+            bad = new()
+            {
+                Widgets = new()
+                {
+                    new()
+                    {
+                        Width = double.NaN
+                    }
+                }
+            };
+            Reject(bad.Validate, "non finite geometry rejected");
+            bad = new()
+            {
+                Widgets = Enumerable.Range(0, 51).Select(_ => new WidgetConfig()).ToList()
+            };
+            Reject(bad.Validate, "widget count capped");
+            var secret = new LoginSecret("https://example.com", "demo-account", "fictional-test-password", "session=fictional", "csrf-fictional");
+            store.SaveSecret(secret);
+            var bytes = File.ReadAllBytes(Path.Combine(dir, "credentials.dat"));
+            Check(!Encoding.UTF8.GetString(bytes).Contains(secret.Password), "DPAPI ciphertext excludes plaintext");
+            Check(store.ReadSecret() == secret, "DPAPI current user roundtrip");
+            store.ClearSecret();
+            Check(store.ReadSecret() == null, "credential removal");
+            Check(ApiClient.Normalize("https://example.com/") == "https://example.com", "HTTPS origin normalization");
+            foreach (var address in new[]
+            {
+                "http://example.com",
+                "https://user:pass@example.com",
+                "https://example.com/path",
+                "file:///tmp/a",
+                "https://example.com/?token=secret"
+            }
+
+            )
+                Reject(() => ApiClient.Normalize(address), "unsafe origin rejected");
+            var now = ChronosWidgets.Json.Now;
+            JsonObject Event(int minutes, int length = 60, bool untimed = false) => new()
+            {
+                ["start"] = now.AddMinutes(minutes).ToString("O"),
+                ["end"] = now.AddMinutes(minutes + length).ToString("O"),
+                ["untimed"] = untimed
+            };
+            var cal = new JsonObject
+            {
+                ["events"] = new JsonArray(Event(-20), Event(80), Event(5, 60, true))
+            };
+            var schedule = ChronosWidgets.Json.Schedule(cal, now);
+            Check(schedule.Current != null && schedule.Next?.Time("start") == now.AddMinutes(80), "current and next omit untimed");
+            Check(ChronosWidgets.Json.Schedule(cal, now.AddDays(1)) == (null, null), "after final course no invented course");
+            var cross = new JsonObject
+            {
+                ["events"] = new JsonArray(Event(-90, 180))
+            };
+            Check(ChronosWidgets.Json.Schedule(cross, now).Current != null, "cross midnight course uses timestamps");
+            cal.Rows("events")[0]["all_day"] = true;
+            Check(ChronosWidgets.Json.Schedule(cal, now).Current == null, "all day excluded from countdown");
+            var widgets = Enumerable.Range(0, 20).Select(_ => new WidgetConfig { Kind = WidgetKind.Device, Binding = "same-node" }).ToList();
+            var jobs = DataHub.Requests(widgets);
+            Check(jobs.Count == 2 && jobs["/api/nodes"] == 10, "20 widgets share nodes and history requests");
+            widgets.Add(new() { Kind = WidgetKind.Device, Binding = "second-node" });
+            Check(DataHub.Requests(widgets).Count == 3, "distinct device histories remain independent");
+            foreach (var theme in Themes.All)
+                foreach (bool dark in new[]
+                {
+                    false,
+                    true
+                }
+
+                )
+                {
+                    var skin = new Skin(theme.Id, dark);
+                    Check(Contrast(skin.Ink.Color, skin.Surface.Color) >= 4.5 && Contrast(skin.Muted.Color, skin.Surface.Color) >= 4.5, "contrast " + theme.Id + " " + dark);
+                    var brush = (LinearGradientBrush)skin.Card(100);
+                    Check(brush.GradientStops.All(g => g.Color.A == 0) && skin.Ink.Color.A == 255, "transparent background opaque text " + theme.Id + " " + dark);
+                }
+
+            await ApiChecks();
+            await HubChecks();
+            using var hub = new DataHub(() => new());
+            await hub.StartAsync(null, true);
+            Check(hub.Overview.Rows("nodes").Count == 3, "fictional demo has three arbitrary IDs");
+            foreach (var kind in Enum.GetValues<WidgetKind>())
+                foreach (var size in new[]
+                {
+                    (240d, 144d),
+                    (320d, 224d),
+                    (400d, 320d)
+                }
+
+                )
+                {
+                    var config = new WidgetConfig
+                    {
+                        Kind = kind,
+                        Width = size.Item1,
+                        Height = size.Item2,
+                        Binding = kind == WidgetKind.Device ? "nas-demo" : ""
+                    };
+                    var element = WidgetRenderer.Build(config, hub, new("macaron", true), () =>
+                    {
+                    });
+                    element.Measure(new(size.Item1 - 36, size.Item2 - 76));
+                    element.Arrange(new Rect(0, 0, size.Item1 - 36, size.Item2 - 76));
+                    Check(element.DesiredSize.Width <= size.Item1, "render " + kind + " " + size.Item1);
+                }
+
+            hub.Clear();
+            Check(hub.Overview.Count == 0 && !hub.Connected, "logout clears business memory");
+            if (args.Contains("--render"))
+                await RenderGallery(Path.GetFullPath("artifacts/previews"));
+            Console.WriteLine($"{passed} assertions passed.");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    static double Contrast(Color a, Color b)
+    {
+        double L(Color c)
+        {
+            double V(byte x)
+            {
+                double d = x / 255d;
+                return d <= .04045 ? d / 12.92 : Math.Pow((d + .055) / 1.055, 2.4);
+            }
+
+            return .2126 * V(c.R) + .7152 * V(c.G) + .0722 * V(c.B);
+        }
+
+        return (Math.Max(L(a), L(b)) + .05) / (Math.Min(L(a), L(b)) + .05);
+    }
+
+    static async Task ApiChecks()
+    {
+        int sessions = 0, logins = 0, gets = 0;
+        bool authorized = false, csrf = false;
+        using var api = new ApiClient("https://example.com", handler: new Handler(async request =>
+        {
+            await Task.Delay(8);
+            string path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/session")
+            {
+                sessions++;
+                return Response(200, "{\"csrf\":\"test-csrf\"}");
+            }
+
+            if (path == "/api/login")
+            {
+                logins++;
+                csrf = request.Headers.GetValues("X-CSRF-Token").Single() == "test-csrf";
+                authorized = true;
+                return Response(200, "{\"csrf\":\"authenticated-csrf\"}");
+            }
+
+            gets++;
+            return Response(authorized ? 200 : 401, authorized ? "{\"items\":[]}" : "{\"message\":\"expired\"}");
+        }));
+        await api.LoginAsync("fictional-user", "fictional-password");
+        Check(csrf && logins == 1, "CSRF preflight before login");
+        authorized = false;
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => api.GetAsync("/api/nodes")));
+        Check(logins == 2, "simultaneous 401s reauthenticate once");
+        Check(gets >= 6, "shared authentication retry completes");
+        int count = 0;
+        using var limited = new ApiClient("https://example.com", handler: new Handler(_ =>
+        {
+            count++;
+            return Task.FromResult(Response(429, "{}"));
+        }));
+        for (int i = 0; i < 2; i++)
+        {
+            try
+            {
+                await limited.GetAsync("/api/nodes");
+            }
+            catch (ApiException e)
+            {
+                Check(e.Status == 429, "rate limit surfaced");
+            }
+        }
+
+        Check(count == 1, "rate limit blocks repeated network attempts");
+        using var huge = new ApiClient("https://example.com", handler: new Handler(_ => Task.FromResult(Response(200, "{\"value\":\"" + new string ('x', 4 * 1024 * 1024) + "\"}"))));
+        try
+        {
+            await huge.GetAsync("/api/nodes");
+            Check(false, "oversize accepted");
+        }
+        catch (ApiException e)
+        {
+            Check(e.Status == 413, "response size capped");
+        }
+
+        int invalidLogins = 0;
+        using var failed = new ApiClient("https://example.com", handler: new Handler(r =>
+        {
+            if (r.RequestUri!.AbsolutePath == "/api/login")
+                invalidLogins++;
+            return Task.FromResult(Response(r.RequestUri.AbsolutePath == "/api/session" ? 200 : 401, "{\"csrf\":\"test\"}"));
+        }));
+        for (int i = 0; i < 2; i++)
+        {
+            try
+            {
+                await failed.GetAsync("/api/nodes");
+            }
+            catch (ApiException)
+            {
+            }
+        }
+
+        Check(invalidLogins == 0, "unauthenticated client never invents credentials");
+        // Real loopback transport checks CookieContainer independently of the fake handler.
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        using var server = new HttpListener();
+        server.Prefixes.Add($"http://127.0.0.1:{port}/");
+        server.Start();
+        bool cookieSeen = false;
+        var serving = Task.Run(async () =>
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var context = await server.GetContextAsync();
+                string path = context.Request.Url!.AbsolutePath;
+                string value = "{}";
+                if (path == "/api/session")
+                {
+                    context.Response.SetCookie(new Cookie("session", "fake-cookie", "/"));
+                    value = "{\"csrf\":\"cookie-csrf\"}";
+                }
+                else if (path == "/api/login")
+                {
+                    cookieSeen = context.Request.Cookies["session"]?.Value == "fake-cookie" && context.Request.Headers["X-CSRF-Token"] == "cookie-csrf";
+                    value = "{\"csrf\":\"logged-in\"}";
+                }
+                else
+                    value = "{\"items\":[]}";
+                var data = Encoding.UTF8.GetBytes(value);
+                context.Response.ContentType = "application/json";
+                await context.Response.OutputStream.WriteAsync(data);
+                context.Response.Close();
+            }
+        });
+        using var transport = new ApiClient($"http://127.0.0.1:{port}", test: true);
+        await transport.LoginAsync("fictional-user", "fictional-password");
+        await transport.GetAsync("/api/nodes");
+        await serving;
+        Check(cookieSeen, "real transport preserves session cookie and CSRF");
+        server.Stop();
+    }
+
+    static HttpResponseMessage Response(int code, string body) => new((HttpStatusCode)code)
+    {
+        Content = new StringContent(body, Encoding.UTF8, "application/json")
+    };
+    static async Task HubChecks()
+    {
+        bool fail = false;
+        var current = new AppSettings();
+        using var api = new ApiClient("https://example.com", handler: new Handler(r => Task.FromResult(fail ? Response(503, "{}") : Response(200, DemoData.Get(r.RequestUri!.PathAndQuery).ToJsonString()))));
+        using var hub = new DataHub(() => current);
+        await hub.StartAsync(api, false);
+        await hub.FetchAsync("/api/calendar");
+        var before = hub.Overview.Obj("calendar").ToJsonString();
+        fail = true;
+        await hub.FetchAsync("/api/calendar");
+        Check(hub.Overview.Obj("calendar").ToJsonString() == before && hub.Errors.ContainsKey("/api/calendar"), "failed sync retains business data and marks source error");
+        Check(hub.Provenance(new() { Kind = WidgetKind.NextClass }).Contains("同步失败"), "course sync failure never presented as empty success");
+        hub.Watch("/api/weather", 300);
+        hub.Watch("/api/weather", 300);
+        hub.Unwatch("/api/weather");
+        Check(hub.PlannedRequests().ContainsKey("/api/weather"), "closing one detail keeps another subscription");
+        hub.Unwatch("/api/weather");
+        Check(!hub.PlannedRequests().ContainsKey("/api/weather"), "final detail releases subscription");
+        hub.Clear();
+        Check(hub.Cached("/api/calendar").Count == 0 && hub.Errors.Count == 0, "account switch discards old cache and failures");
+    }
+
+    sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> action) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => action(request);
+    }
+
+    static async Task RenderGallery(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        using var hub = new DataHub(() => new());
+        await hub.StartAsync(null, true);
+        await hub.FetchAsync(DataHub.History("nas-demo", "24h"));
+        foreach (bool dark in new[]
+        {
+            false,
+            true
+        }
+
+        )
+        {
+            var skin = new Skin("macaron", dark);
+            var grid = new System.Windows.Controls.Primitives.UniformGrid
+            {
+                Columns = 3,
+                Background = new LinearGradientBrush(skin.Canvas.Color, Skin.Mix(skin.Canvas.Color, UI.Color(skin.Palette.G2), dark ? .15 : .45), 45),
+                Width = 1060
+            };
+            foreach (var kind in Enum.GetValues<WidgetKind>())
+            {
+                var w = new WidgetConfig
+                {
+                    Kind = kind,
+                    Binding = kind == WidgetKind.Device ? "nas-demo" : "",
+                    Width = 320,
+                    Height = 224
+                };
+                var content = new Grid();
+                content.RowDefinitions.Add(new() { Height = new GridLength(28) });
+                content.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+                content.RowDefinitions.Add(new() { Height = new GridLength(16) });
+                var header = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal
+                };
+                header.Children.Add(UI.Icon(UI.IconFor(kind), skin, 17));
+                var label = UI.Text(WidgetRenderer.Title(w, hub), skin, 13, true);
+                label.Margin = new(8, 0, 0, 0);
+                header.Children.Add(label);
+                content.Children.Add(header);
+                var body = WidgetRenderer.Build(w, hub, skin, () =>
+                {
+                });
+                Grid.SetRow(body, 1);
+                content.Children.Add(body);
+                var footer = UI.Caption("虚构演示数据", skin);
+                Grid.SetRow(footer, 2);
+                content.Children.Add(footer);
+                var card = UI.Panel(content, skin);
+                card.Width = 328;
+                card.Height = 224;
+                card.Background = skin.Card(25);
+                card.Margin = new(12);
+                grid.Children.Add(card);
+            }
+
+            grid.Measure(new(1060, 744));
+            grid.Arrange(new Rect(0, 0, 1060, 744));
+            grid.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(1060, 744, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(grid);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var file = File.Create(Path.Combine(directory, dark ? "widgets-dark.png" : "widgets-light.png"));
+            encoder.Save(file);
+        }
+    }
+}
