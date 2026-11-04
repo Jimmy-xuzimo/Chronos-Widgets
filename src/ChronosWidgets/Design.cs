@@ -152,15 +152,23 @@ public static class UI
         {
             window.Opacity = 0;
             Fade(window, 1, 320);
-            var dark = App.CurrentApp.Settings.Dark ? 1 : 0;
-            try
-            {
-                DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(window).Handle, 20, ref dark, 4);
-            }
-            catch
-            {
-            }
+            UpdateTitleBar(window, App.CurrentApp.Settings.Dark);
         };
+    }
+
+    public static void UpdateTitleBar(Window window, bool dark)
+    {
+        var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero)
+            return;
+        int value = dark ? 1 : 0;
+        try
+        {
+            DwmSetWindowAttribute(handle, 20, ref value, 4);
+        }
+        catch
+        {
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]

@@ -29,6 +29,9 @@ public sealed class App : System.Windows.Application
     string _pipe = "";
     bool _hidden, _locked, _suspended, _exiting;
     WidgetConfig? _removed;
+    List<WidgetConfig>? _arrangementUndo;
+    public bool CanUndoArrangement => _arrangementUndo != null;
+
     DateTimeOffset _undoUntil;
     public bool Exiting => _exiting;
     public string HotkeyStatus { get; private set; } = "";
@@ -85,6 +88,8 @@ public sealed class App : System.Windows.Application
 
         _ = Listen();
         Settings = Store.Load();
+        if (Settings.FollowSystemAppearance)
+            Settings.Dark = Storage.SystemDark();
         Hub = new(() => Settings);
         Hub.Changed += _ => Manager?.RefreshStatus();
         Hub.AuthenticationLost += () =>
@@ -106,8 +111,7 @@ public sealed class App : System.Windows.Application
                 if (message == taskbar)
                     Dispatcher.InvokeAsync(() =>
                     {
-                        foreach (var window in Windows.Values)
-                            window.RestoreDesktop();
+                        RestoreWidgets();
                     });
                 if (message == 0x312 && w.ToInt32() == 1)
                 {
@@ -128,6 +132,7 @@ public sealed class App : System.Windows.Application
         SystemEvents.SessionSwitch += OnSession;
         SystemEvents.PowerModeChanged += OnPower;
         SystemEvents.DisplaySettingsChanged += OnDisplays;
+        SystemEvents.UserPreferenceChanged += OnPreference;
         if (args.Contains("--demo"))
         {
             await Hub.StartAsync(null, true);
@@ -216,6 +221,7 @@ public sealed class App : System.Windows.Application
         menu.Items.Add("打开管理器", null, (_, _) => ShowManager());
         menu.Items.Add("显示／隐藏全部", null, (_, _) => ToggleVisibility());
         menu.Items.Add("解锁并恢复鼠标操作", null, (_, _) => UnlockAll());
+        menu.Items.Add("一键自动排布", null, (_, _) => ArrangeWidgets());
         menu.Items.Add("锁定全部位置", null, (_, _) => LockAll());
         menu.Items.Add("退出", null, (_, _) => ExitApp());
         _tray.ContextMenuStrip = menu;
@@ -442,10 +448,20 @@ public sealed class App : System.Windows.Application
     void Tick()
     {
         bool any = false;
-        foreach (var w in Windows.Values)
+        foreach (var w in Windows.Values.ToArray())
         {
             bool show = !_hidden && !_locked && !_suspended && !(w.Config.Topmost && Settings.AvoidFullscreen && Native.FullscreenOn(Display.Resolve(w.Config.Monitor)));
+            if (!w.CanRestore)
+            {
+                if (show)
+                    CreateWindow(w.Config);
+                any |= show;
+                continue;
+            }
+
             w.SetVisible(show);
+            if (show)
+                w.MaintainDesktopLayer();
             any |= show;
         }
 
@@ -473,8 +489,67 @@ public sealed class App : System.Windows.Application
     void OnDisplays(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
     {
         Display.Invalidate();
-        foreach (var w in Windows.Values)
-            w.RestoreDesktop();
+        RestoreWidgets();
+    });
+    public void ArrangeWidgets()
+    {
+        var plan = LayoutEngine.Arrange(Settings.Widgets, Display.All());
+        if (!plan.Success)
+        {
+            Message = plan.Message;
+            Manager.RefreshStatus();
+            return;
+        }
+
+        _arrangementUndo = Settings.Widgets.Select(w => w.Copy()).ToList();
+        ReplaceLayout(plan.Widgets);
+        Message = plan.Message;
+        Manager.ShowWidgets();
+    }
+
+    public void UndoArrangement()
+    {
+        if (_arrangementUndo == null)
+            return;
+        var previous = _arrangementUndo;
+        _arrangementUndo = null;
+        ReplaceLayout(previous);
+        Message = "已恢复自动排布之前的位置与尺寸";
+        Manager.ShowWidgets();
+    }
+
+    void ReplaceLayout(IEnumerable<WidgetConfig> widgets)
+    {
+        foreach (var window in Windows.Values.ToArray())
+            window.Destroy();
+        Windows.Clear();
+        Settings.Widgets = widgets.Select(w => w.Copy()).ToList();
+        foreach (var widget in Settings.Widgets)
+            CreateWindow(widget);
+        Save();
+        Tick();
+    }
+
+    void RestoreWidgets()
+    {
+        foreach (var window in Windows.Values.ToArray())
+            if (window.CanRestore)
+                window.RestoreDesktop();
+            else
+                CreateWindow(window.Config);
+        Manager.RefreshStatus();
+        Tick();
+    }
+
+    void OnPreference(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.InvokeAsync(() =>
+    {
+        if (!Settings.FollowSystemAppearance)
+            return;
+        bool dark = Storage.SystemDark();
+        if (dark == Settings.Dark)
+            return;
+        Settings.Dark = dark;
+        ApplyAppearance();
     });
     public async Task Connect(string server, string username, string password, bool remember)
     {
@@ -549,6 +624,7 @@ public sealed class App : System.Windows.Application
         SystemEvents.SessionSwitch -= OnSession;
         SystemEvents.PowerModeChanged -= OnPower;
         SystemEvents.DisplaySettingsChanged -= OnDisplays;
+        SystemEvents.UserPreferenceChanged -= OnPreference;
         foreach (var w in Windows.Values.ToArray())
             w.Destroy();
         foreach (var d in _details.ToArray())

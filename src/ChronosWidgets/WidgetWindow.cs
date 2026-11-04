@@ -26,6 +26,7 @@ public sealed class WidgetWindow : Window
     Point _dragStart;
     double _x, _y, _width, _height;
     bool _moving, _resizing, _closing;
+    public bool CanRestore => !_closing && (_desktop == null || _desktop.Alive);
     public string DesktopStatus => _desktop?.Status ?? "尚未显示";
 
     public WidgetWindow(App app, WidgetConfig config)
@@ -155,6 +156,7 @@ public sealed class WidgetWindow : Window
         };
         Closed += (_, _) =>
         {
+            _closing = true;
             _app.Hub.Changed -= Changed;
             _app.Hub.Clock -= Clock;
         };
@@ -222,6 +224,13 @@ public sealed class WidgetWindow : Window
         {
             Config.X = _x + dx;
             Config.Y = _y + dy;
+            if (_app.Settings.Snap && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                var snapped = LayoutEngine.Snap(Config, _app.Settings.Widgets, display.Work.Width / display.Scale, display.Work.Height / display.Scale, false);
+                Config.X = snapped.Position.X;
+                Config.Y = snapped.Position.Y;
+                _frame.BorderBrush = snapped.Snapped ? Skin.Accent : Skin.Line;
+            }
         }
 
         _desktop?.Place(Config);
@@ -250,18 +259,15 @@ public sealed class WidgetWindow : Window
             }
         }
 
-        if (_app.Settings.Snap)
+        if (_app.Settings.Snap && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
         {
-            Config.X = Math.Round(Config.X / 12) * 12;
-            Config.Y = Math.Round(Config.Y / 12) * 12;
             var display = Display.Resolve(Config.Monitor);
-            double right = display.Work.Width / display.Scale - Config.Width, bottom = display.Work.Height / display.Scale - Config.Height;
-            if (Math.Abs(Config.X - right) < 12)
-                Config.X = right;
-            if (Math.Abs(Config.Y - bottom) < 12)
-                Config.Y = bottom;
+            var snapped = LayoutEngine.Snap(Config, _app.Settings.Widgets, display.Work.Width / display.Scale, display.Work.Height / display.Scale, true);
+            Config.X = snapped.Position.X;
+            Config.Y = snapped.Position.Y;
         }
 
+        ApplySkin();
         _app.Save();
         _desktop?.Place(Config);
         Render();
@@ -285,6 +291,7 @@ public sealed class WidgetWindow : Window
     }
 
     public void RestoreDesktop() => Apply(true);
+    public void MaintainDesktopLayer() => _desktop?.MaintainDesktopLayer();
     public void SetVisible(bool visible)
     {
         if (_closing)
@@ -305,13 +312,23 @@ public sealed class WidgetWindow : Window
         Close();
     }
 
-    public Skin Skin => new(Config.Theme ?? _app.Settings.Theme, _app.Settings.Dark);
+    public Skin Skin => new(Config.Theme ?? _app.Settings.Theme, Config.Dark ?? _app.Settings.Dark);
 
     void ApplySkin()
     {
         var s = Skin;
         _frame.Background = s.Card(Config.Transparency ?? _app.Settings.Transparency);
         _frame.BorderBrush = s.Dark ? UI.Brush("#537183A0") : UI.Brush("#DFFFFFFF");
+        double transparency = Config.Transparency ?? _app.Settings.Transparency;
+        _root.Effect = transparency >= 60 && !_app.Settings.PowerSaving ? new DropShadowEffect
+        {
+            Color = s.Dark ? Colors.Black : Colors.White,
+            ShadowDepth = 0,
+            BlurRadius = 3,
+            Opacity = .9
+        }
+
+        : null;
         _frame.CornerRadius = new(s.Industrial ? 5 : 20);
         _frame.Effect = _app.Settings.PowerSaving || s.Industrial ? null : new DropShadowEffect
         {
@@ -360,6 +377,38 @@ public sealed class WidgetWindow : Window
 
         Item("查看详情", () => _app.OpenDetails(Config));
         Item("设置组件", () => _app.Edit(Config));
+        var appearance = new MenuItem
+        {
+            Header = "明暗外观",
+            Foreground = s.Ink
+        };
+        foreach (var option in new[]
+        {
+            (Name: "跟随全局", Dark: (bool? )null),
+            (Name: "浅色", Dark: (bool? )false),
+            (Name: "深色", Dark: (bool? )true)
+        }
+
+        )
+        {
+            var choice = option;
+            var item = new MenuItem
+            {
+                Header = choice.Name,
+                Foreground = s.Ink,
+                IsCheckable = true,
+                IsChecked = Config.Dark == choice.Dark
+            };
+            item.Click += (_, _) =>
+            {
+                Config.Dark = choice.Dark;
+                _app.Save();
+                Apply();
+            };
+            appearance.Items.Add(item);
+        }
+
+        menu.Items.Add(appearance);
         menu.Items.Add(new Separator());
         Item("锁定位置", () =>
         {

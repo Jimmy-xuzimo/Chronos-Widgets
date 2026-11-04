@@ -34,6 +34,7 @@ public sealed class WidgetConfig
     public double Height { get; set; } = 224;
     public double? Transparency { get; set; }
     public string? Theme { get; set; }
+    public bool? Dark { get; set; }
     public bool Locked { get; set; }
     public bool Topmost { get; set; }
     public bool ClickThrough { get; set; }
@@ -58,6 +59,7 @@ public sealed class AppSettings
     public int SchemaVersion { get; set; } = 1;
     public string Theme { get; set; } = "macaron";
     public bool Dark { get; set; }
+    public bool FollowSystemAppearance { get; set; }
     public double Transparency { get; set; } = 25;
     public bool Snap { get; set; } = true;
     public bool PowerSaving { get; set; }

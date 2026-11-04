@@ -106,6 +106,7 @@ public sealed class WidgetEditor : Window
         var x = Field("水平位置（相对所选屏幕工作区）", config.X.ToString("0"));
         var y = Field("垂直位置", config.Y.ToString("0"));
         var theme = Select("配色", new[] { new Choice("", "跟随全局") }.Concat(Themes.All.Select(t => new Choice(t.Id, t.Name))).ToArray(), config.Theme ?? "");
+        var appearance = Select("明暗外观", new[] { new Choice("", "跟随全局"), new Choice("light", "浅色"), new Choice("dark", "深色") }, config.Dark.HasValue ? config.Dark.Value ? "dark" : "light" : "");
         bool ownAlpha = config.Transparency.HasValue;
         var slider = new Slider
         {
@@ -157,6 +158,12 @@ public sealed class WidgetEditor : Window
                 config.Monitor = d.Id;
             config.Theme = (theme.SelectedItem as Choice)?.Id is string t && t != "" ? t : null;
             config.Transparency = ownAlpha ? slider.Value : null;
+            config.Dark = (appearance.SelectedItem as Choice)?.Id switch
+            {
+                "light" => false,
+                "dark" => true,
+                _ => null
+            };
             app.UpdateWidget(original, config);
             Close();
         }, true));

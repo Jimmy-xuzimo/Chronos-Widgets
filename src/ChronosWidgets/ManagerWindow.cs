@@ -113,6 +113,7 @@ public sealed class ManagerWindow : Window
     {
         Background = _app.Skin.Canvas;
         Render();
+        UI.UpdateTitleBar(this, _app.Settings.Dark);
     }
 
     void Render()
@@ -181,6 +182,12 @@ public sealed class ManagerWindow : Window
             Margin = new(0, 18, 0, 12)
         };
         commands.Children.Add(UI.Button("＋ 添加组件", s, () => AddMenu(s), true));
+        var arrange = UI.Button("一键排布", s, _app.ArrangeWidgets);
+        arrange.ToolTip = "按显示器工作区排列，必要时缩小尺寸；已锁定组件不移动";
+        commands.Children.Add(arrange);
+        var undoLayout = UI.Button("撤销排布", s, _app.UndoArrangement);
+        undoLayout.IsEnabled = _app.CanUndoArrangement;
+        commands.Children.Add(undoLayout);
         commands.Children.Add(UI.Button("推荐布局", s, _app.Recommended));
         commands.Children.Add(UI.Button("显示／隐藏", s, _app.ToggleVisibility));
         commands.Children.Add(UI.Button("锁定全部", s, _app.LockAll));
@@ -259,11 +266,39 @@ public sealed class ManagerWindow : Window
     void Appearance(Skin s)
     {
         _page.Children.Add(UI.Text("十套配色与深浅外观。透明度只影响背景，文字保持清晰。", s, 13, false, true));
-        _page.Children.Add(UI.Check("深色模式", _app.Settings.Dark, s, v =>
+        var modes = new WrapPanel
         {
-            _app.Settings.Dark = v;
+            Margin = new(0, 12, 0, 8)
+        };
+        void Mode(string name, bool? dark) => modes.Children.Add(UI.Button(name, s, () =>
+        {
+            _app.Settings.FollowSystemAppearance = dark == null;
+            _app.Settings.Dark = dark ?? Storage.SystemDark();
+            _app.ApplyAppearance();
+        }, dark == null ? _app.Settings.FollowSystemAppearance : !_app.Settings.FollowSystemAppearance && _app.Settings.Dark == dark));
+        Mode("浅色", false);
+        Mode("深色", true);
+        Mode("跟随 Windows", null);
+        _page.Children.Add(modes);
+        UI.Section(_page, "适配壁纸", s);
+        var wallpapers = new WrapPanel();
+        void Wallpaper(string name, bool? dark, double transparency) => wallpapers.Children.Add(UI.Button(name, s, () =>
+        {
+            if (dark.HasValue)
+            {
+                _app.Settings.FollowSystemAppearance = false;
+                _app.Settings.Dark = dark.Value;
+            }
+
+            _app.Settings.Transparency = transparency;
             _app.ApplyAppearance();
         }));
+        Wallpaper("明亮壁纸", false, 20);
+        Wallpaper("深暗壁纸", true, 25);
+        Wallpaper("复杂壁纸 · 提高可读性", null, 10);
+        _page.Children.Add(wallpapers);
+        _page.Children.Add(UI.Caption("按壁纸选择文字明暗和背景透明度，也可在组件设置中单独覆盖。", s));
+        UI.Section(_page, "配色", s);
         var themes = new WrapPanel
         {
             Margin = new(0, 12, 0, 16)
@@ -309,7 +344,7 @@ public sealed class ManagerWindow : Window
                 w.Apply();
         };
         _page.Children.Add(slider);
-        _page.Children.Add(UI.Check("12 DIP 网格与边缘吸附", _app.Settings.Snap, s, v =>
+        _page.Children.Add(UI.Check("自动吸附：屏幕边缘、相邻组件与 12 DIP 网格", _app.Settings.Snap, s, v =>
         {
             _app.Settings.Snap = v;
             _app.Save();
@@ -337,7 +372,7 @@ public sealed class ManagerWindow : Window
             }
         }));
         UI.Section(_page, "桌面操作", s);
-        _page.Children.Add(UI.Text("拖动标题移动组件，拖动右下角调整大小。右键可锁定、置顶、设置透明度。鼠标穿透后，可从系统托盘或管理器恢复。", s, 13, false, true));
+        _page.Children.Add(UI.Text("拖动标题移动，靠近边缘或相邻组件会自动吸附，按住 Shift 可临时关闭。组件页的一键排布支持撤销，并保留已锁定组件。右下角缩放；右键可设置透明度、明暗和层级。", s, 13, false, true));
         _page.Children.Add(UI.Caption(_app.HotkeyStatus, s));
     }
 
@@ -423,7 +458,7 @@ public sealed class ManagerWindow : Window
 
     void About(Skin s)
     {
-        _page.Children.Add(UI.Text("Chronos Widgets 1.0.1", s, 20, true));
+        _page.Children.Add(UI.Text("Chronos Widgets 1.1.0", s, 20, true));
         _page.Children.Add(UI.Text("把课表、设备与日常信息放在桌面。Windows 11 x64 · Apache 2.0。", s, 13, false, true));
         UI.Section(_page, "使用与维护", s);
         _page.Children.Add(UI.Text("桌面程序读取现有 API，电脑与 NAS 的上报仍由原有采集器完成。账号、订阅、服务和资讯源在工作台网页维护。", s, 13));
@@ -452,7 +487,7 @@ public sealed class ManagerWindow : Window
             client.DefaultRequestHeaders.Add("User-Agent", "ChronosWidgets/1.0");
             var json = JsonNode.Parse(await client.GetStringAsync("https://api.github.com/repos/Jimmy-xuzimo/Chronos-Widgets/releases/latest")) as JsonObject;
             string tag = json.S("tag_name");
-            if (Version.TryParse(tag.TrimStart('v'), out var version) && version > new Version(1, 0, 1))
+            if (Version.TryParse(tag.TrimStart('v'), out var version) && version > new Version(1, 1, 0))
             {
                 if (MessageBox.Show("发现 " + tag + "，打开官方下载页？", "Chronos Widgets", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                     UI.Open(json.S("html_url"));

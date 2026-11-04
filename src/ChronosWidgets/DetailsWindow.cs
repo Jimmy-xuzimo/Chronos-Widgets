@@ -218,6 +218,7 @@ public sealed class DetailsWindow : Window
     public void ApplyTheme()
     {
         Background = _app.Skin.Canvas;
+        UI.UpdateTitleBar(this, _app.Settings.Dark);
         BuildToolbar();
         Render();
     }

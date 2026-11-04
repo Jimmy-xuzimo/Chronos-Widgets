@@ -190,16 +190,26 @@ public static class Checks
 
             await ApiChecks();
             await HubChecks();
+            LayoutChecks();
+            await DesktopChecks();
             using var hub = new DataHub(() => new());
             await hub.StartAsync(null, true);
             Check(hub.Overview.Rows("nodes").Count == 3, "fictional demo has three arbitrary IDs");
-            var savedCalendar=hub.Overview["calendar"]!.DeepClone();hub.Overview.Remove("calendar");
-            string Visible(FrameworkElement e)=>e is TextBlock text?text.Text:e is Panel panel?string.Join(" ",panel.Children.OfType<FrameworkElement>().Select(Visible)):"";
-            Check(Visible(WidgetRenderer.Build(new(){Kind=WidgetKind.Today},hub,new("macaron",true),()=>{})).Contains("正在读取"),"first missing calendar shows loading rather than no classes");
-            hub.Overview["calendar"]=new JsonObject{["events"]=new JsonArray(),["sources"]=new JsonArray()};
-            Check(Visible(WidgetRenderer.Build(new(){Kind=WidgetKind.NextClass},hub,new("macaron",true),()=>{})).Contains("尚未配置"),"unconfigured calendar distinguished from no classes");
-            hub.Overview["calendar"]=savedCalendar;
-
+            var savedCalendar = hub.Overview["calendar"]!.DeepClone();
+            hub.Overview.Remove("calendar");
+            string Visible(FrameworkElement e) => e is TextBlock text ? text.Text : e is Panel panel ? string.Join(" ", panel.Children.OfType<FrameworkElement>().Select(Visible)) : "";
+            Check(Visible(WidgetRenderer.Build(new() { Kind = WidgetKind.Today }, hub, new("macaron", true), () =>
+            {
+            })).Contains("正在读取"), "first missing calendar shows loading rather than no classes");
+            hub.Overview["calendar"] = new JsonObject
+            {
+                ["events"] = new JsonArray(),
+                ["sources"] = new JsonArray()
+            };
+            Check(Visible(WidgetRenderer.Build(new() { Kind = WidgetKind.NextClass }, hub, new("macaron", true), () =>
+            {
+            })).Contains("尚未配置"), "unconfigured calendar distinguished from no classes");
+            hub.Overview["calendar"] = savedCalendar;
             foreach (var kind in Enum.GetValues<WidgetKind>())
                 foreach (var size in new[]
                 {
@@ -234,6 +244,133 @@ public static class Checks
         finally
         {
             Directory.Delete(dir, true);
+        }
+    }
+
+    static void LayoutChecks()
+    {
+        var display = new Display("screen", "Fixture", new Rect(0, 0, 1920, 1080), new Rect(0, 0, 1920, 1040), 1);
+        var fixedWidget = new WidgetConfig
+        {
+            Monitor = "screen",
+            X = 24,
+            Y = 24,
+            Locked = true,
+            Binding = "fixed-device"
+        };
+        var widgets = Enumerable.Range(0, 20).Select(i => new WidgetConfig { Monitor = "screen", Kind = WidgetKind.Device, Binding = "device-" + i, Width = i % 3 == 0 ? 400 : 320, Height = i % 3 == 0 ? 320 : 224, Dark = i % 2 == 0 ? true : null }).ToList();
+        widgets.Insert(0, fixedWidget);
+        var result = LayoutEngine.Arrange(widgets, new[] { display });
+        Check(result.Success, "mixed-size layout fits around a locked widget");
+        var arranged = result.Widgets;
+        Check(arranged[0].X == 24 && arranged[0].Y == 24 && arranged[0].Locked, "locked layout obstacle remains fixed");
+        Check(widgets.Skip(1).All(w => w.X == 24 && w.Y == 24), "arrangement is planned without mutating input");
+        Check(arranged.Select(w => w.Binding).SequenceEqual(widgets.Select(w => w.Binding)) && arranged.Select(w => w.Dark).SequenceEqual(widgets.Select(w => w.Dark)), "arrangement preserves bindings order and appearance");
+        Check(arranged.All(w => w.X >= 0 && w.Y >= 0 && w.X + w.Width <= 1920 && w.Y + w.Height <= 1040), "arrangement stays in work area");
+        Check(!arranged.Select((a, i) => (a, i)).Any(pair => arranged.Skip(pair.i + 1).Any(b => new Rect(pair.a.X, pair.a.Y, pair.a.Width, pair.a.Height).IntersectsWith(new Rect(b.X, b.Y, b.Width, b.Height)))), "arranged widgets never overlap");
+        var tiny = new Display("tiny", "Tiny", new Rect(0, 0, 300, 200), new Rect(0, 0, 300, 200), 1);
+        Check(!LayoutEngine.Arrange(widgets, new[] { tiny }).Success, "insufficient workspace rejects arrangement instead of overlapping");
+        var second = new Display("negative", "Second", new Rect(-1920, 0, 1920, 1080), new Rect(-1920, 0, 1920, 1040), 1.5);
+        var pairWidgets = new[]
+        {
+            new WidgetConfig
+            {
+                Monitor = "screen"
+            },
+            new WidgetConfig
+            {
+                Monitor = "negative"
+            }
+        };
+        var multiple = LayoutEngine.Arrange(pairWidgets, new[] { display, second });
+        Check(multiple.Success && multiple.Widgets[1].Monitor == "negative" && multiple.Widgets[1].X + multiple.Widgets[1].Width <= 1280, "multiple displays retain identity and logical coordinates");
+        var anchor = new WidgetConfig
+        {
+            Id = "anchor",
+            Monitor = "screen",
+            X = 500,
+            Y = 100
+        };
+        var drag = new WidgetConfig
+        {
+            Monitor = "screen",
+            X = 174,
+            Y = 104
+        };
+        var snap = LayoutEngine.Snap(drag, new[] { anchor }, 1920, 1040, false);
+        Check(snap.Position.X == 168 && snap.Position.Y == 100, "drag magnet aligns neighbor with 12 DIP gap");
+        drag.X = 1595;
+        drag.Y = 800;
+        snap = LayoutEngine.Snap(drag, new[] { anchor }, 1920, 1040, false);
+        Check(snap.Position.X == 1600, "drag magnet snaps to screen edge");
+        drag.X = 997;
+        drag.Y = 697;
+        snap = LayoutEngine.Snap(drag, Array.Empty<WidgetConfig>(), 1920, 1040, false);
+        Check(snap.Position.X == 997 && snap.Position.Y == 697, "free drag avoids forcing grid before release");
+        snap = LayoutEngine.Snap(drag, Array.Empty<WidgetConfig>(), 1920, 1040, true);
+        Check(snap.Position.X % 12 == 0 && snap.Position.Y % 12 == 0, "release snaps to DIP grid");
+        var config = new AppSettings
+        {
+            FollowSystemAppearance = true,
+            Widgets = new()
+            {
+                new()
+                {
+                    Dark = false
+                }
+            }
+        };
+        var roundtrip = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(System.Text.Json.JsonSerializer.Serialize(config, ChronosWidgets.Json.Options), ChronosWidgets.Json.Options)!;
+        Check(roundtrip.FollowSystemAppearance && roundtrip.Widgets[0].Dark == false, "system mode and per-widget light override persist");
+    }
+
+    static async Task DesktopChecks()
+    {
+        var window = new Window
+        {
+            Title = "Chronos rendering regression check",
+            Width = 240,
+            Height = 144,
+            WindowStyle = WindowStyle.None,
+            AllowsTransparency = true,
+            Background = Brushes.Transparent,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Content = new Border
+            {
+                Background = Brushes.DimGray,
+                Child = new TextBlock
+                {
+                    Text = "Chronos · graphics check",
+                    Foreground = Brushes.White,
+                    Margin = new(16)
+                }
+            }
+        };
+        DesktopAttachment? attachment = null;
+        try
+        {
+            DesktopAttachment.Show(window, false);
+            attachment = new(window);
+            attachment.Initialize();
+            attachment.Apply(false, false);
+            var display = Display.All().First();
+            attachment.Place(new() { Monitor = display.Id, Width = 240, Height = 144 });
+            await Task.Delay(60);
+            var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            var desktop = DesktopAttachment.FindDesktop();
+            var progman = Native.FindWindow("Progman", null);
+            Check(desktop == IntPtr.Zero || desktop != progman || (Native.GetWindowLongPtr(handle, -16).ToInt64() & 0x40000000L) == 0, "modern Explorer never reparents transparent WPF as a child");
+            Check(Native.IsWindowVisible(handle), "compatibility surface remains a visible native window");
+            attachment.Apply(true, true);
+            Check(window.Topmost && (Native.GetWindowLongPtr(handle, -20).ToInt64() & 0x20) != 0, "compatibility surface supports topmost and click through");
+            attachment.Apply(false, false);
+            Check(!window.Topmost && (Native.GetWindowLongPtr(handle, -20).ToInt64() & 0x20) == 0, "desktop companion restores normal layer and mouse interaction");
+        }
+        finally
+        {
+            attachment?.Detach();
+            window.Close();
         }
     }
 

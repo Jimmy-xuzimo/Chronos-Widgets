@@ -111,7 +111,7 @@ public static class Diagnostics
         process.Refresh();
         var report = new
         {
-            version = "1.0.1",
+            version = "1.1.0",
             os = Environment.OSVersion.Version.ToString(),
             durationSeconds = watch.Elapsed.TotalSeconds,
             displays = Display.All().Select(d => new { width = d.Bounds.Width, height = d.Bounds.Height, scale = d.Scale }),
