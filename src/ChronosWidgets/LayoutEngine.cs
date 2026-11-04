@@ -62,40 +62,63 @@ public static class LayoutEngine
             int maxColumns = (int)Math.Floor((width - Margin * 2 + Gap) / (240 + Gap));
             if (maxColumns < 1 || height < 144 + Margin * 2)
                 return new(false, copy, "屏幕工作区太小，无法自动排布");
-            int preferred = Math.Clamp((int)Math.Ceiling(Math.Sqrt(group.Count * width / height * 224 / 320)), 1, maxColumns);
             bool fitted = false;
-            foreach (int columns in Enumerable.Range(1, maxColumns).OrderBy(c => Math.Abs(c - preferred)))
+            // Preserve the requested reading order: fill the rightmost column downward,
+            // then continue in a new column to its left. Prefer the original sizes.
+            foreach (double shrink in new[]
             {
-                int rows = (int)Math.Ceiling(group.Count / (double)columns);
-                double cellWidth = Math.Min(320, (width - Margin * 2 - Gap * (columns - 1)) / columns);
-                double cellHeight = Math.Min(224, (height - Margin * 2 - Gap * (rows - 1)) / rows);
-                if (cellWidth < 240 || cellHeight < 144)
-                    continue;
+                1d,
+                .9,
+                .8,
+                .7,
+                .6
+            }
+
+            )
+            {
+                double cellWidth = Math.Max(240, Math.Min(1200, movable.Max(w => w.Width) * shrink));
+                double cellHeight = Math.Max(144, Math.Min(1000, movable.Max(w => w.Height) * shrink));
+                int columns = (int)Math.Floor((width - Margin * 2 + Gap) / (cellWidth + Gap));
                 int availableRows = (int)Math.Floor((height - Margin * 2 + Gap) / (cellHeight + Gap));
+                if (columns < 1 || availableRows < 1)
+                    continue;
                 var occupied = new List<Rect>(locked);
                 var pending = new List<(WidgetConfig Item, Rect Bounds)>();
+                int column = 0;
+                double cursorY = Margin;
                 foreach (var item in movable)
                 {
-                    double w = Math.Min(item.Width, cellWidth), h = Math.Min(item.Height, cellHeight);
+                    double w = Math.Max(240, Math.Min(item.Width * shrink, cellWidth));
+                    double h = Math.Max(144, Math.Min(item.Height * shrink, cellHeight));
                     Rect? chosen = null;
-                    for (int row = 0; row < availableRows && chosen == null; row++)
-                        for (int col = 0; col < columns; col++)
+                    while (column < columns)
+                    {
+                        if (cursorY + h > height - Margin)
                         {
-                            double right = width - Margin - col * (cellWidth + Gap);
-                            var candidate = new Rect(right - w, Margin + row * (cellHeight + Gap), w, h);
-                            var clearance = candidate;
-                            clearance.Inflate(Gap / 2, Gap / 2);
-                            if (!occupied.Any(r => clearance.IntersectsWith(r)))
-                            {
-                                chosen = candidate;
-                                break;
-                            }
+                            column++;
+                            cursorY = Margin;
+                            continue;
                         }
+
+                        double right = width - Margin - column * (cellWidth + Gap);
+                        var candidate = new Rect(right - w, cursorY, w, h);
+                        var clearance = candidate;
+                        clearance.Inflate(Gap / 2, Gap / 2);
+                        var collisions = occupied.Where(r => clearance.IntersectsWith(r)).ToList();
+                        if (collisions.Count == 0)
+                        {
+                            chosen = candidate;
+                            break;
+                        }
+
+                        cursorY = collisions.Max(r => r.Bottom) + Gap;
+                    }
 
                     if (chosen is not Rect target)
                         break;
                     occupied.Add(target);
                     pending.Add((item, target));
+                    cursorY = target.Bottom + Gap;
                 }
 
                 if (pending.Count != movable.Count)

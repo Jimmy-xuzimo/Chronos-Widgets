@@ -39,6 +39,12 @@ public static class Checks
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Contains("--exit-wait-fixture"))
+        {
+            Thread.Sleep(1200);
+            return 0;
+        }
+
         int result = 1;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var dispatcher = Dispatcher.CurrentDispatcher;
@@ -190,6 +196,8 @@ public static class Checks
 
             await ApiChecks();
             await HubChecks();
+            await ShutdownChecks();
+            MenuChecks();
             LayoutChecks();
             await DesktopChecks();
             using var hub = new DataHub(() => new());
@@ -247,9 +255,77 @@ public static class Checks
         }
     }
 
+    static async Task ShutdownChecks()
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(Checks).Assembly.Location);
+        start.ArgumentList.Add("--exit-wait-fixture");
+        using var child = System.Diagnostics.Process.Start(start)!;
+        Check(!await InstanceLifecycle.WaitForExitAsync(new[] { child }, TimeSpan.FromMilliseconds(50)), "shutdown does not report success while target process remains alive");
+        Check(await InstanceLifecycle.WaitForExitAsync(new[] { child }, TimeSpan.FromSeconds(5)), "shutdown waits until actual target process exits");
+        var peers = InstanceLifecycle.SameExecutablePeers();
+        Check(peers.All(p => p.Id != Environment.ProcessId), "shutdown peer discovery excludes the calling helper");
+        foreach (var peer in peers)
+            peer.Dispose();
+    }
+
+    static void MenuChecks()
+    {
+        foreach (var theme in new[]
+        {
+            "macaron",
+            "industrial"
+        }
+
+        )
+            foreach (bool dark in new[]
+            {
+                false,
+                true
+            }
+
+            )
+            {
+                var skin = new Skin(theme, dark);
+                var menu = Menus.Create(skin);
+                var main = (Border)menu.Template.LoadContent();
+                Check(main.Background is SolidColorBrush b && b.Color == skin.Surface.Color && b.Color.A == 255, "opaque main menu surface " + theme + " " + dark);
+                var style = (Style)menu.Resources[typeof(MenuItem)];
+                var template = (ControlTemplate)style.Setters.OfType<Setter>().Single(s => s.Property == Control.TemplateProperty).Value;
+                template.Seal();
+                var visual = (FrameworkElement)template.LoadContent();
+                System.Windows.Controls.Primitives.Popup? popup = null;
+                void Find(DependencyObject obj)
+                {
+                    if (obj is System.Windows.Controls.Primitives.Popup found)
+                    {
+                        popup = found;
+                        return;
+                    }
+
+                    for (int i = 0; i < VisualTreeHelper.GetChildrenCount(obj); i++)
+                        Find(VisualTreeHelper.GetChild(obj, i));
+                }
+
+                Find(visual);
+                Check(popup?.Child is Border nested && nested.Background is SolidColorBrush brush && brush.Color == skin.Surface.Color && brush.Color.A == 255, "submenu owns matching opaque background " + theme + " " + dark);
+                var ink = (SolidColorBrush)style.Setters.OfType<Setter>().Single(s => s.Property == Control.ForegroundProperty).Value;
+                Check(Contrast(ink.Color, skin.Surface.Color) >= 4.5, "main and nested menu text contrast " + theme + " " + dark);
+            }
+    }
+
     static void LayoutChecks()
     {
         var display = new Display("screen", "Fixture", new Rect(0, 0, 1920, 1080), new Rect(0, 0, 1920, 1040), 1);
+        var six = Enumerable.Range(0, 6).Select(_ => new WidgetConfig { Monitor = "screen" }).ToList();
+        var vertical = LayoutEngine.Arrange(six, new[] { display });
+        Check(vertical.Success && vertical.Widgets[0].X == vertical.Widgets[1].X && vertical.Widgets[1].Y > vertical.Widgets[0].Y, "automatic layout fills downward in the rightmost column first");
+        Check(vertical.Widgets[4].X < vertical.Widgets[3].X && vertical.Widgets[4].Y == LayoutEngine.Margin, "next column starts to the left after vertical space is filled");
         var fixedWidget = new WidgetConfig
         {
             Monitor = "screen",

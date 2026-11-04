@@ -1,4 +1,4 @@
-#define AppVersion "1.1.0"
+#define AppVersion "1.1.1"
 [Setup]
 AppId={{52C709D9-2672-4B11-8BE5-59AD854D309A}
 AppName=Chronos Widgets
@@ -42,12 +42,70 @@ Filename: "{app}\ChronosWidgets.exe"; Description: "Open Chronos Widgets"; Flags
 [UninstallRun]
 Filename: "{app}\ChronosWidgets.exe"; Parameters: "--shutdown"; Flags: runhidden waituntilterminated; RunOnceId: "CloseWidgets"
 [Code]
+type TProcessHandles = array of THandle;
+function OpenProcess(Access: LongWord; Inherit: Boolean; ProcessId: LongWord): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: LongWord): LongWord;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseProcessHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function CaptureAppProcesses(var Handles: TProcessHandles): Boolean;
+var Locator, Services, Rows, Row: Variant; I: Integer; H: THandle; Target: String;
+begin
+  Result := False;
+  try
+    Target := ExpandConstant('{app}\ChronosWidgets.exe');
+    StringChangeEx(Target, '\', '\\', True);
+    StringChangeEx(Target, '''', '\''', True);
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Services := Locator.ConnectServer('', 'root\CIMV2');
+    Rows := Services.ExecQuery('SELECT ProcessId FROM Win32_Process WHERE Name=''ChronosWidgets.exe'' AND ExecutablePath=''' + Target + '''');
+    for I := 0 to Rows.Count - 1 do begin
+      Row := Rows.ItemIndex(I);
+      H := OpenProcess($00100000, False, Row.ProcessId);
+      if H = 0 then begin
+        if DLLGetLastError <> 87 then Exit;
+      end else begin
+        SetArrayLength(Handles, GetArrayLength(Handles) + 1);
+        Handles[GetArrayLength(Handles) - 1] := H;
+      end;
+    end;
+    Result := True;
+  except
+    Log('Could not verify running application processes.');
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var Code: Integer;
+var Code, I, Attempt: Integer; Handles: TProcessHandles; Running: Boolean;
 begin
   Result := '';
-  if FileExists(ExpandConstant('{app}\ChronosWidgets.exe')) then
-    Exec(ExpandConstant('{app}\ChronosWidgets.exe'), '--shutdown', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if not FileExists(ExpandConstant('{app}\ChronosWidgets.exe')) then Exit;
+  if not CaptureAppProcesses(Handles) then begin
+    Result := 'Cannot verify whether Chronos Widgets has exited. Close the application and retry installation.';
+    for I := 0 to GetArrayLength(Handles) - 1 do CloseProcessHandle(Handles[I]);
+    Exit;
+  end;
+  try
+    if not Exec(ExpandConstant('{app}\ChronosWidgets.exe'), '--shutdown', '', SW_HIDE, ewWaitUntilTerminated, Code) then begin
+      if GetArrayLength(Handles) > 0 then begin
+        Result := 'Unable to request application shutdown. Close Chronos Widgets and retry.';
+        Exit;
+      end;
+    end;
+    { The old helper can exit before the real process does. Wait on actual process handles. }
+    for Attempt := 0 to 150 do begin
+      Running := False;
+      for I := 0 to GetArrayLength(Handles) - 1 do
+        if WaitForSingleObject(Handles[I], 0) = $00000102 then Running := True;
+      if not Running then Exit;
+      Sleep(100);
+    end;
+    Result := 'Chronos Widgets is still using application files. Exit it from the tray or Task Manager, then retry. Your login and layout are preserved.';
+  finally
+    for I := 0 to GetArrayLength(Handles) - 1 do CloseProcessHandle(Handles[I]);
+  end;
 end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var Base: String; KeepLayout: Boolean;

@@ -26,6 +26,7 @@ public sealed class App : System.Windows.Application
     Forms.NotifyIcon? _tray;
     Mutex? _mutex;
     CancellationTokenSource _stop = new();
+    static System.Threading.Timer? _shutdownWatchdog;
     string _pipe = "";
     bool _hidden, _locked, _suspended, _exiting;
     WidgetConfig? _removed;
@@ -69,15 +70,26 @@ public sealed class App : System.Windows.Application
         int at = Array.IndexOf(args, "--data-dir");
         if (at >= 0 && at + 1 < args.Length)
             dir = Path.GetFullPath(args[at + 1]);
-        Store = new(dir);
         _pipe = "ChronosWidgets-" + WindowsIdentity.GetCurrent().User!.Value.Replace('-', '_') + (dir == null ? "" : "-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(dir)))[..8]);
         if (args.Contains("--shutdown"))
         {
+            var peers = InstanceLifecycle.SameExecutablePeers();
             await SendCommand("exit");
+            bool exited = await InstanceLifecycle.WaitForExitAsync(peers, TimeSpan.FromSeconds(15));
+            foreach (var peer in peers)
+                peer.Dispose();
+            Shutdown(exited ? 0 : 1);
+            return;
+        }
+
+        if (args.Contains("--arrange"))
+        {
+            await SendCommand("arrange");
             Shutdown();
             return;
         }
 
+        Store = new(dir);
         _mutex = new Mutex(true, @"Local\" + _pipe, out bool first);
         if (!first)
         {
@@ -196,6 +208,8 @@ public sealed class App : System.Windows.Application
                         ExitApp();
                     else if (command == "show")
                         ShowManager();
+                    else if (command == "arrange")
+                        ArrangeWidgets();
                 });
             }
             catch (OperationCanceledException)
@@ -447,6 +461,8 @@ public sealed class App : System.Windows.Application
 
     void Tick()
     {
+        if (_exiting)
+            return;
         bool any = false;
         foreach (var w in Windows.Values.ToArray())
         {
@@ -532,6 +548,8 @@ public sealed class App : System.Windows.Application
 
     void RestoreWidgets()
     {
+        if (_exiting)
+            return;
         foreach (var window in Windows.Values.ToArray())
             if (window.CanRestore)
                 window.RestoreDesktop();
@@ -620,18 +638,43 @@ public sealed class App : System.Windows.Application
         if (_exiting)
             return;
         _exiting = true;
+        // A native desktop/COM teardown must never leave an explicitly closed app
+        // holding runtime DLLs indefinitely. The watchdog only terminates this process.
+        _shutdownWatchdog = new System.Threading.Timer(_ => Environment.Exit(0), null, 5000, Timeout.Infinite);
+        try
+        {
+            Store.Save(Settings);
+        }
+        catch
+        {
+        }
+
         _stop.Cancel();
         SystemEvents.SessionSwitch -= OnSession;
         SystemEvents.PowerModeChanged -= OnPower;
         SystemEvents.DisplaySettingsChanged -= OnDisplays;
         SystemEvents.UserPreferenceChanged -= OnPreference;
+        Hub?.Dispose();
         foreach (var w in Windows.Values.ToArray())
-            w.Destroy();
+            try
+            {
+                w.Destroy();
+            }
+            catch
+            {
+            }
+
         foreach (var d in _details.ToArray())
-            d.Close();
+            try
+            {
+                d.Close();
+            }
+            catch
+            {
+            }
+
         if (Manager != null)
             Native.UnregisterHotKey(new WindowInteropHelper(Manager).Handle, 1);
-        Hub?.Dispose();
         _tray?.Dispose();
         _mutex?.Dispose();
         Shutdown();

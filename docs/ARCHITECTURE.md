@@ -6,6 +6,8 @@
 |---|---|
 | App | 生命周期、单实例管道、托盘、热键、锁屏／电源事件 |
 | Desktop | Explorer 挂载、DPI 检查、显示器坐标、原生层级与穿透 |
+| InstanceLifecycle | 退出助手等待同路径真实进程结束，超时返回失败；安装器独立核对目标进程句柄 |
+| Menus | 自有菜单／子菜单背景、图标栏、选中和勾选模板，避免深浅模板混用 |
 | ManagerWindow / WidgetEditor | 连接、组件目录、布局和外观 |
 | LayoutEngine | 实时边缘／相邻组件吸附，按显示器规划无重叠布局，失败不改变原配置 |
 | WidgetWindow / WidgetRenderer | 独立组件、移动缩放、按尺寸选择内容 |

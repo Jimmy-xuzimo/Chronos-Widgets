@@ -357,11 +357,7 @@ public sealed class WidgetWindow : Window
     void ShowMenu()
     {
         var s = Skin;
-        var menu = new ContextMenu
-        {
-            Background = s.Surface,
-            Foreground = s.Ink
-        };
+        var menu = Menus.Create(s);
         void Item(string title, Action action, bool? check = null)
         {
             var i = new MenuItem
