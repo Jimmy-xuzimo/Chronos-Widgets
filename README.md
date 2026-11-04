@@ -2,14 +2,36 @@
 
 <h1 align="center">Chronos Widgets</h1>
 <p align="center">让课表、设备与日常信息，成为桌面的一部分。</p>
-<p align="center"><a href="https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases/latest">下载安装包</a> · <a href="docs/GETTING_STARTED.md">使用说明</a> · <a href="docs/API_COMPATIBILITY.md">接口兼容</a> · <a href="docs/VALIDATION.md">验证记录</a></p>
+<p align="center"><a href="https://jimmy-xuzimo.github.io/Chronos-Widgets/">产品网站</a> · <a href="https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases/latest">下载安装包</a> · <a href="docs/GETTING_STARTED.md">使用说明</a> · <a href="docs/API_COMPATIBILITY.md">接口兼容</a> · <a href="docs/VALIDATION.md">验证记录</a></p>
+
+<p align="center"><a href="https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases/latest"><img alt="最新发行" src="https://img.shields.io/github/v/release/Jimmy-xuzimo/Chronos-Widgets?color=687bb5&amp;label=release" /></a> <a href="https://github.com/Jimmy-xuzimo/Chronos-Widgets/actions/workflows/pages.yml"><img alt="Pages 部署" src="https://github.com/Jimmy-xuzimo/Chronos-Widgets/actions/workflows/pages.yml/badge.svg" /></a> <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows_11-x64-7184af" /> <img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-829b88" /></p>
 
 Chronos Widgets 是连接自托管 [Chronos Monitoring](https://github.com/Jimmy-xuzimo/Chronos-Monitoring) 的 Windows 桌面应用。每个组件独立移动、缩放和固定；业务数据从自己的服务器读取，不把课程、设备历史或资讯存成本地数据库。
 
 **首版：Windows 11 x64、简体中文、单服务器、只读详情、Apache 2.0。** 这不是 Windows 系统“小组件”面板的扩展，而是独立托盘应用。无需修改现有采集器，也无需预先安装 .NET 运行时。
 
-![浅色组件演示，全部为虚构数据](docs/images/widgets-light.png)
-![深色组件演示，全部为虚构数据](docs/images/widgets-dark.png)
+### 当前版本预览 · v1.1.1
+
+以下图片于 **2026-11-04** 从 v1.1.1 的真实 WPF 组件视觉树重新渲染，使用应用内置的虚构演示数据，组合在装饰背景上；不是私人桌面截图，也不代表默认自动排布的位置。没有使用生产账号、课程、设备或服务器地址。
+
+**浅色 · 彩色**
+
+![v1.1.1 浅色组件：时钟天气、下一节课、网站证书、云服务器、NAS 与资讯，全部为虚构演示](docs/images/widgets-light.png)
+
+<details>
+<summary>查看深色与工业废土外观</summary>
+
+**深色 · 彩色**
+
+![v1.1.1 深色组件，全部为虚构数据](docs/images/widgets-dark.png)
+
+**深色 · 工业废土**
+
+![v1.1.1 工业废土组件，小圆角与锈橙强调，全部为虚构数据](docs/images/widgets-industrial.png)
+
+</details>
+
+当前版本支持自动吸附、从屏幕右侧向下逐列排布、全局与单组件明暗模式，以及明亮／深暗／复杂壁纸预设。v1.1.1 还统一了右键菜单与子菜单的明暗配色，并改进安装升级时等待旧进程退出的处理。完整变化见 [发行说明](docs/RELEASE_NOTES.md)。
 
 ## 可以放在桌面上的内容
 
@@ -85,6 +107,21 @@ dotnet run --project src/ChronosWidgets -- --demo --data-dir .runtime/demo
 ## 范围与验证边界
 
 首版不包含 ARM64、Windows 10 专门适配、多服务器、第三方插件、日历写回、服务器控制、自动安装更新或各虚拟桌面独立布局。不同 Windows 外壳、壁纸程序和混合 DPI 环境可能影响桌面挂载。已测与未测场景逐项记录在 [VALIDATION.md](docs/VALIDATION.md)，不会把模拟测试当作多屏硬件实测。
+
+## 产品网站与截图维护
+
+[GitHub Pages 产品页](https://jimmy-xuzimo.github.io/Chronos-Widgets/) 是独立的静态介绍页，支持深浅模式、配色／透明度预览、纵向排布动画与减少动态效果偏好。它不会连接个人工作台，也不是后端面板；无需登录，不使用第三方字体、前端库或统计脚本。
+
+源码位于 [`website/`](website/)，推送后由 [Pages 工作流](.github/workflows/pages.yml) 校验并发布。更新应用预览时，在 Windows 上执行：
+
+```powershell
+dotnet run --project tools/PreviewCapture -c Release -- docs/images
+Copy-Item docs/images/widgets-*.png website/assets
+python scripts/check_site.py
+python -m http.server 5186 --bind 127.0.0.1 --directory website
+```
+
+截图工具仅渲染当前组件与内置演示内容，不捕获屏幕，不读取登录文件，不挂载桌面窗口。部署时自动复制 `docs/images/` 的预览，避免维护两份图片。详情见 [网站维护说明](docs/WEBSITE.md)。
 
 ## 许可
 

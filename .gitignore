@@ -12,3 +12,4 @@ artifacts/
 credentials.dat
 settings.json
 .env*
+website/assets/widgets-*.png
