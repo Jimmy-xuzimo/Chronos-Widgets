@@ -39,7 +39,7 @@ Chronos Widgets 是连接自托管 [Chronos Monitoring](https://github.com/Jimmy
 
 ## 安装与连接
 
-1. 从 [Releases](https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases) 下载 `ChronosWidgets-1.0.0-win-x64-setup.exe`，可用同页 SHA256 校验。
+1. 从 [Releases](https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases) 下载 `ChronosWidgets-1.0.1-win-x64-setup.exe`，可用同页 SHA256 校验。
 2. 当前用户安装，无需管理员权限。安装后打开“连接”，填写自己的 **HTTPS 工作台根地址**、网页账号和密码。
 3. 可选择 Windows DPAPI 加密保存登录信息，下次启动自动恢复。也可先使用离线虚构演示。
 4. 添加组件并选择设备／网站／分类。课程订阅、采集器、天气地点、GitHub 凭据和资讯源在工作台网页维护。

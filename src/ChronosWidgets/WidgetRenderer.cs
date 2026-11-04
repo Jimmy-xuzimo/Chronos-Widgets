@@ -60,6 +60,25 @@ public static class WidgetRenderer
         }
 
         var overview = hub.Overview;
+        string required = w.Kind switch
+        {
+            WidgetKind.NextClass or WidgetKind.Today => "calendar",
+            WidgetKind.Device => "nodes", WidgetKind.Website => "services",
+            WidgetKind.Projects => "github", WidgetKind.News => "news",
+            WidgetKind.Entries => "entries", WidgetKind.ClockWeather => "weather", _ => "alerts"
+        };
+        if (!overview.ContainsKey(required))
+        {
+            Text("正在读取工作台数据…", 15, true);
+            Text("首次同步完成后显示内容；读取失败请查看底部状态。", 11, false, true);
+            return root;
+        }
+        if (w.Kind is WidgetKind.NextClass or WidgetKind.Today && overview.Obj("calendar").Rows("sources").Count == 0 && overview.Obj("calendar").Rows("events").Count == 0)
+        {
+            Text("尚未配置课表", 15, true);
+            Text("请在工作台网页添加日历订阅。", 11, false, true);
+            return root;
+        }
         switch (w.Kind)
         {
             case WidgetKind.NextClass:

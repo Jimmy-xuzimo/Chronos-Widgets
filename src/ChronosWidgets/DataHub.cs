@@ -36,6 +36,7 @@ public sealed class DataHub : IDisposable
             return "虚构演示数据";
         if (!Connected)
             return "请在管理器中连接工作台";
+        if (Overview.Count == 0 && Errors.ContainsKey("/api/overview")) return "读取失败 · 尚无可显示数据";
         if (ErrorFor(widget) != "")
             return "同步失败 · 保留上次内容";
         if (widget.Kind == WidgetKind.Device)

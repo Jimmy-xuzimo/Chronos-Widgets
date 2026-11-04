@@ -423,7 +423,7 @@ public sealed class ManagerWindow : Window
 
     void About(Skin s)
     {
-        _page.Children.Add(UI.Text("Chronos Widgets 1.0.0", s, 20, true));
+        _page.Children.Add(UI.Text("Chronos Widgets 1.0.1", s, 20, true));
         _page.Children.Add(UI.Text("把课表、设备与日常信息放在桌面。Windows 11 x64 · Apache 2.0。", s, 13, false, true));
         UI.Section(_page, "使用与维护", s);
         _page.Children.Add(UI.Text("桌面程序读取现有 API，电脑与 NAS 的上报仍由原有采集器完成。账号、订阅、服务和资讯源在工作台网页维护。", s, 13));
@@ -452,7 +452,7 @@ public sealed class ManagerWindow : Window
             client.DefaultRequestHeaders.Add("User-Agent", "ChronosWidgets/1.0");
             var json = JsonNode.Parse(await client.GetStringAsync("https://api.github.com/repos/Jimmy-xuzimo/Chronos-Widgets/releases/latest")) as JsonObject;
             string tag = json.S("tag_name");
-            if (Version.TryParse(tag.TrimStart('v'), out var version) && version > new Version(1, 0, 0))
+            if (Version.TryParse(tag.TrimStart('v'), out var version) && version > new Version(1, 0, 1))
             {
                 if (MessageBox.Show("发现 " + tag + "，打开官方下载页？", "Chronos Widgets", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                     UI.Open(json.S("html_url"));

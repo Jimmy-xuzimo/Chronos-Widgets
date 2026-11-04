@@ -193,6 +193,13 @@ public static class Checks
             using var hub = new DataHub(() => new());
             await hub.StartAsync(null, true);
             Check(hub.Overview.Rows("nodes").Count == 3, "fictional demo has three arbitrary IDs");
+            var savedCalendar=hub.Overview["calendar"]!.DeepClone();hub.Overview.Remove("calendar");
+            string Visible(FrameworkElement e)=>e is TextBlock text?text.Text:e is Panel panel?string.Join(" ",panel.Children.OfType<FrameworkElement>().Select(Visible)):"";
+            Check(Visible(WidgetRenderer.Build(new(){Kind=WidgetKind.Today},hub,new("macaron",true),()=>{})).Contains("正在读取"),"first missing calendar shows loading rather than no classes");
+            hub.Overview["calendar"]=new JsonObject{["events"]=new JsonArray(),["sources"]=new JsonArray()};
+            Check(Visible(WidgetRenderer.Build(new(){Kind=WidgetKind.NextClass},hub,new("macaron",true),()=>{})).Contains("尚未配置"),"unconfigured calendar distinguished from no classes");
+            hub.Overview["calendar"]=savedCalendar;
+
             foreach (var kind in Enum.GetValues<WidgetKind>())
                 foreach (var size in new[]
                 {

@@ -26,7 +26,7 @@ try {
     if(Test-Path -LiteralPath $innoLicense){Copy-Item -LiteralPath $innoLicense -Destination artifacts/publish/licenses/InnoSetup.txt}
     & $Iscc installer/ChronosWidgets.iss
     if($LASTEXITCODE -ne 0){throw 'Installer compilation failed'}
-    $package=Get-Item artifacts/ChronosWidgets-1.0.0-win-x64-setup.exe
+    $package=Get-Item artifacts/ChronosWidgets-1.0.1-win-x64-setup.exe
     $hash=(Get-FileHash $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText((Join-Path $root 'artifacts/SHA256SUMS.txt'),"$hash  $($package.Name)`n",[Text.UTF8Encoding]::new($false))
   }
