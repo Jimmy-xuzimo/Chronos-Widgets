@@ -22,6 +22,11 @@ if args.binary:
     if not folder.is_relative_to(ROOT / 'artifacts'):
         raise SystemExit('Only the release artifacts folder can be scanned')
     files = [p for p in folder.rglob('*') if p.is_file()]
+    for required in ['licenses/Microsoft.NETCore.App/LICENSE.TXT',
+                     'licenses/Microsoft.NETCore.App/THIRD-PARTY-NOTICES.TXT',
+                     'licenses/Microsoft.WindowsDesktop.App/LICENSE']:
+        if not (folder / required).is_file():
+            raise SystemExit(f'Missing runtime notice: {required}')
 else:
     try:
         names = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=ROOT).decode().split('\0')
