@@ -37,3 +37,8 @@ python -m http.server 5186 --bind 127.0.0.1 --directory website
 ## 验证边界
 
 站内资源、锚点与静态 JavaScript 由脚本检查；响应式与交互的本轮结果见 [网站验证记录](validation/website.md)。桌面浏览器模拟视口不等于 iOS、Android 或平板实机验收。Windows 桌面应用本身的验证继续以 [VALIDATION.md](VALIDATION.md) 为准。
+
+
+## 三项目统一更新
+
+系列切换、职责关系、跨仓库链接与共享视觉层见 [Chronos Pages 维护说明](CHRONOS_WEBSITES.md)。

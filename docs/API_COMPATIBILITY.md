@@ -24,3 +24,8 @@
 网站探测地点沿用服务端含义，不能据此宣称全球多地区可用。客户端每分钟读取网站缓存，服务器实际探测频率由工作台设置决定。
 
 所有业务接口要求登录 Cookie。除了登录／注销，客户端不写入服务端业务配置。站点若在根路径外部署，需要另行适配；首版只接受 HTTPS 根地址。测试 harness 的 HTTP 例外仅用于显式启用的 loopback 测试，不出现在连接 UI。
+
+
+## Chronos Agents 接入边界
+
+Widgets 继续读取 Monitoring 的 `/api/nodes`、`/api/stats` 与历史等接口，不直接读取 Agents Hub。若设备已迁移至 Agents，请在工作台后端安装 [只读适配器](https://github.com/Jimmy-xuzimo/Chronos-Agents/tree/main/adapters/chronos-monitoring)，保留原节点 ID 并验证空指标、离线状态和历史切换。Widgets 的账号仍是工作台网页账号，不使用 Hub 配对码或设备凭据。详见 [系列接入指南](CHRONOS_ECOSYSTEM.md)。

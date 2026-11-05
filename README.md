@@ -33,6 +33,19 @@ Chronos Widgets 是连接自托管 [Chronos Monitoring](https://github.com/Jimmy
 
 当前版本支持自动吸附、从屏幕右侧向下逐列排布、全局与单组件明暗模式，以及明亮／深暗／复杂壁纸预设。v1.1.1 还统一了右键菜单与子菜单的明暗配色，并改进安装升级时等待旧进程退出的处理。完整变化见 [发行说明](docs/RELEASE_NOTES.md)。
 
+## Chronos 系列
+
+连接 Monitoring，把课程、设备和动态变成可以自由排布的 Windows 小组件。 三个项目可以分别使用，也可按需连接。
+
+| 项目 | 作用 | 链接 |
+| --- | --- | --- |
+| **Chronos Monitoring** | 工作台 | [产品网页](https://jimmy-xuzimo.github.io/Chronos-Monitoring/) · [源码](https://github.com/Jimmy-xuzimo/Chronos-Monitoring) · [文档](https://github.com/Jimmy-xuzimo/Chronos-Monitoring/blob/main/docs/deployment.md) |
+| **Chronos Widgets** | 桌面组件 | [产品网页](https://jimmy-xuzimo.github.io/Chronos-Widgets/) · [源码](https://github.com/Jimmy-xuzimo/Chronos-Widgets) · [文档](https://github.com/Jimmy-xuzimo/Chronos-Widgets/blob/main/docs/GETTING_STARTED.md) |
+| **Chronos Agents** | 设备采集 | [产品网页](https://jimmy-xuzimo.github.io/Chronos-Agents/) · [源码](https://github.com/Jimmy-xuzimo/Chronos-Agents) · [文档](https://github.com/Jimmy-xuzimo/Chronos-Agents/blob/main/docs/DEPLOYMENT.md) |
+
+设备 → Agents Hub → Monitoring 后端适配 → Widgets。Agents 可独立运行；Widgets 使用工作台账号，不能直接用 Hub 密码或配对码登录。详情见 [三项目接入与迁移](docs/CHRONOS_ECOSYSTEM.md)。
+
+
 ## 可以放在桌面上的内容
 
 | 组件 | 桌面内容 | 详情 |
