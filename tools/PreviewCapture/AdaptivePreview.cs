@@ -32,7 +32,7 @@ internal static class AdaptivePreview
      dc.DrawRectangle(new LinearGradientBrush(UI.Color(dark?"#172630":"#DDECE5"),UI.Color(dark?"#292039":"#EBE0F0"),30),null,new(0,0,1920,1080));
      void Text(string text,double x,double y,int size,Brush brush)=>dc.DrawText(new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface(DesktopDesign.Font,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),size,brush,1),new(x,y));
      Text("CHRONOS WIDGETS",260,210,42,skin.Ink);Text("桌面有余地，信息有秩序。",260,278,26,skin.Muted);
-     Text("每屏右侧 30% · 图标避让 · 自动适配与分页",260,334,20,skin.Muted);
+     Text("每屏右侧 30% · 图标避让 · 分格单页 · 自由缩放",260,334,20,skin.Muted);
      Text("当前 WPF 控件与排布算法 · 全部为虚构演示",260,382,16,skin.Muted);
      for(int i=0;i<6;i++){dc.DrawRoundedRectangle(skin.Card(10),null,new(28,100+i*100,52,52),12,12);Text("演示入口",24,156+i*100,14,skin.Muted);}
      dc.DrawLine(new Pen(skin.Line,1),new(plan.Budget.X,20),new(plan.Budget.X,1010));

@@ -21,7 +21,8 @@ public static class AdaptiveChecks
                 var icons=obstructed?new[]{new Rect(display.Work.Right-80,display.Work.Y+100,80,180)}:Array.Empty<Rect>();
                 var plan=AdaptiveLayout.Plan(display,widgets,new(),icons,true);
                 Assert(plan.Budget.Width/display.Work.Width<=1d/3,"budget exceeds third");
-                if(plan.Pages>0)Assert(plan.Items.Count==count,"component lost in paging");
+                if(plan.Pages>0)Assert(plan.Items.Count==count,"component lost in single-page layout");
+                Assert(plan.Pages<=1&&plan.Items.All(i=>i.Page==0)&&plan.Pager.IsEmpty,"single-page layout must never create paging");
                 foreach(var item in plan.Items)
                 {
                     Assert(plan.Budget.Contains(item.Pixels),"widget outside budget");
@@ -46,6 +47,6 @@ public static class AdaptiveChecks
             migrated.Screens.Add(new(){Monitor="private-screen",Exclusions=new(){new(){X=.7,Y=.1,Width=.1,Height=.1}}});
             Assert(!Storage.Export(migrated).Contains("private-screen"),"export leaks screen identity");
         }finally{Directory.Delete(dir,true);}
-        Console.WriteLine($"PASS adaptive matrix: {cases} layouts; unknown/full obstacles, paging, migration, no cumulative resize");
+        Console.WriteLine($"PASS adaptive matrix: {cases} layouts; unknown/full obstacles, single-page mosaic, migration, no cumulative resize");
     }
 }

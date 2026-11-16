@@ -36,7 +36,7 @@ document.querySelector('#arrange-demo').addEventListener('click', event => {
   const arranged = document.querySelector('.mini-desktop').classList.toggle('arranged');
   event.currentTarget.firstChild.textContent = arranged ? '还原自由排布 ' : '演示一键排布 ';
   event.currentTarget.setAttribute('aria-pressed', String(arranged));
-  document.querySelector('#arrange-status').textContent = arranged ? '已从右侧开始纵向排布，排满一列后向左展开。' : '已恢复自由排布示意。';
+  document.querySelector('#arrange-status').textContent = arranged ? '已在右侧整理为紧凑单页网格，实际列数随屏幕调整。' : '已恢复自由排布示意。';
 });
 if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
   const observer = new IntersectionObserver(entries => entries.forEach(entry => {

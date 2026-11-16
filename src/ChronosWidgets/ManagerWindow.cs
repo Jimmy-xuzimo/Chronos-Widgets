@@ -176,14 +176,14 @@ public sealed class ManagerWindow : Window
 
     void Widgets(Skin s)
     {
-        _page.Children.Add(UI.Text("右侧 30% · 自动适配 DPI · 图标避让 · 空间不足分页", s, 13, false, true));
+        _page.Children.Add(UI.Text("右侧 30% · 自动适配 DPI · 图标避让 · 自动缩放 · 单页网格", s, 13, false, true));
         var commands = new WrapPanel
         {
             Margin = new(0, 18, 0, 12)
         };
         commands.Children.Add(UI.Button("＋ 添加组件", s, () => AddMenu(s), true));
         var arrange = UI.Button("一键排布", s, _app.ArrangeWidgets);
-        arrange.ToolTip = "按每屏右侧 30% 安全排布；自动避让图标，空间不足时分页";
+        arrange.ToolTip = "按每屏右侧 30% 安全排布；自动避让图标，空间不足时紧凑缩放";
         commands.Children.Add(arrange);
         commands.Children.Add(UI.Button("屏幕布局", s, () => new LayoutPreviewWindow(_app) { Owner = this }.Show()));
         var undoLayout = UI.Button("撤销排布", s, _app.UndoArrangement);

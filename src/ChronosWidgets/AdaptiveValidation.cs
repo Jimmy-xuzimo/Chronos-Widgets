@@ -34,7 +34,6 @@ public static class AdaptiveValidation
                         if(!tolerance.Contains(actual))errors.Add("native bounds exceed budget");
                         if(screen.Obstacles.Any(o=>o.IntersectsWith(actual)))errors.Add("native bounds cover obstacle");
                     }
-                    if(screen.Pages>1){app.Workspace.ChangePage(screen.Display.Id,1);app.Workspace.ChangePage(screen.Display.Id,-1);}
                 }
                 var process=Process.GetCurrentProcess();var cpu=process.TotalProcessorTime;var watch=Stopwatch.StartNew();await Task.Delay(5000);process.Refresh();
                 samples.Add(new{widgets=count,seconds=watch.Elapsed.TotalSeconds,cpuPercentOfMachine=(process.TotalProcessorTime-cpu).TotalSeconds/watch.Elapsed.TotalSeconds/Environment.ProcessorCount*100,workingSetMiB=process.WorkingSet64/1048576d,visible=app.Windows.Values.Count(w=>w.IsVisible)});

@@ -30,7 +30,7 @@ public sealed class LayoutPreviewWindow : Window
         foreach(var screen in _app.Workspace?.Screens ?? Array.Empty<AdaptiveScreen>())
         {
             var display=screen.Display;var setting=_app.Workspace!.Setting(display.Id);
-            int page=Math.Clamp(setting.Page,0,Math.Max(0,screen.Pages-1));
+            int page=0;
             _body.Children.Add(UI.Text($"{display.Name} · {display.Work.Width:0} × {display.Work.Height:0} · {display.Scale*100:0}%",skin,14,true));
             _body.Children.Add(UI.Text(screen.Status,skin,12));
             double width=Math.Max(200,Math.Min(620,ActualWidth-70));double ratio=width/display.Work.Width;
@@ -62,9 +62,9 @@ public sealed class LayoutPreviewWindow : Window
             };
             _body.Children.Add(canvas);
             var buttons=new WrapPanel();
-            buttons.Children.Add(UI.Button("上一页",skin,()=>{_app.Workspace.ChangePage(display.Id,-1);Draw();}));
-            buttons.Children.Add(UI.Text($" {page+1} / {Math.Max(1,screen.Pages)} ",skin,12));
-            buttons.Children.Add(UI.Button("下一页",skin,()=>{_app.Workspace.ChangePage(display.Id,1);Draw();}));
+            var zoom=new Slider{Minimum=.65,Maximum=1.25,Value=setting.ContentScale,Width=140,VerticalAlignment=VerticalAlignment.Center,Margin=new(8)};
+            buttons.Children.Add(UI.Text("组件缩放",skin,12));buttons.Children.Add(zoom);
+            buttons.Children.Add(UI.Button("应用缩放",skin,()=>{var persisted=_app.Settings.Screens.FirstOrDefault(s=>s.Monitor==display.Id);if(persisted==null){persisted=new(){Monitor=display.Id};_app.Settings.Screens.Add(persisted);}persisted.ContentScale=zoom.Value;_app.Save();_app.Workspace.Reflow();Draw();}));
             for(int i=0;i<setting.Exclusions.Count;i++){int index=i;buttons.Children.Add(UI.Button($"删除避让 {i+1}",skin,()=>{setting.Exclusions.RemoveAt(index);_app.Save();_app.Workspace.Reflow();Draw();}));}
             _body.Children.Add(buttons);
             double area=screen.Items.Where(i=>i.Page==page).Sum(i=>i.Pixels.Width*i.Pixels.Height)+(screen.Pages>1?screen.Pager.Width*screen.Pager.Height:0);

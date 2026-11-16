@@ -77,6 +77,7 @@ public sealed class AppSettings
         {
             if (screen == null || screen.Monitor == null || screen.Monitor.Length > 512 || screen.Exclusions == null || screen.Exclusions.Count > 100) throw new FormatException("避让布局无效");
             screen.Page = Math.Clamp(screen.Page, 0, 49);
+            if (!double.IsFinite(screen.ContentScale) || screen.ContentScale < .65 || screen.ContentScale > 1.25) throw new FormatException("组件缩放无效");
             foreach (var z in screen.Exclusions)
                 if (z == null || new[] {z.X,z.Y,z.Width,z.Height}.Any(v => !double.IsFinite(v)) || z.X < 0 || z.Y < 0 || z.Width <= 0 || z.Height <= 0 || z.X+z.Width > 1.000001 || z.Y+z.Height > 1.000001) throw new FormatException("避让区域超出屏幕");
         }

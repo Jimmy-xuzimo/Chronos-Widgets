@@ -241,8 +241,6 @@ public sealed class App : System.Windows.Application
         menu.Items.Add("显示／隐藏全部", null, (_, _) => ToggleVisibility());
         menu.Items.Add("解锁并恢复鼠标操作", null, (_, _) => UnlockAll());
         menu.Items.Add("一键自动排布", null, (_, _) => ArrangeWidgets());
-        menu.Items.Add("组件上一页", null, (_, _) => { foreach (var s in Workspace?.Screens ?? Array.Empty<AdaptiveScreen>()) Workspace?.ChangePage(s.Display.Id, -1); });
-        menu.Items.Add("组件下一页", null, (_, _) => { foreach (var s in Workspace?.Screens ?? Array.Empty<AdaptiveScreen>()) Workspace?.ChangePage(s.Display.Id, 1); });
         menu.Items.Add("重新检测桌面", null, async (_, _) => { if (Workspace != null) await Workspace.Detect(); });
         menu.Items.Add("锁定全部位置", null, (_, _) => LockAll());
         menu.Items.Add("退出", null, (_, _) => ExitApp());
@@ -490,7 +488,6 @@ public sealed class App : System.Windows.Application
             any |= show;
         }
 
-        Workspace?.PagerVisibility(!_hidden && !_locked && !_suspended);
         Hub.Paused = _locked || _suspended;
         Hub.ConsumersVisible = any || Manager.IsVisible || _details.Any(d => d.IsVisible);
     }

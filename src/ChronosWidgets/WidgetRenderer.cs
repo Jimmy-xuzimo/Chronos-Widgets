@@ -8,6 +8,21 @@ using System.Windows.Media;
 namespace ChronosWidgets;
 public static class WidgetRenderer
 {
+    public static FrameworkElement BuildMicro(WidgetConfig w,DataHub hub,Skin s,Action details,bool iconOnly)
+    {
+        string title=Title(w,hub),summary="等待同步";
+        var data=hub.Overview;
+        if(w.Kind==WidgetKind.Device){var node=data.Rows("nodes").FirstOrDefault(n=>n.S("id")==w.Binding);summary=node==null?"设备未绑定":$"CPU {node.Percent("cpu")} · 内存 {node.Percent("mem")} · 磁盘 {node.Percent("disk")}";}
+        else if(w.Kind==WidgetKind.ClockWeather)summary=Json.Now.ToString("HH:mm:ss");
+        else if(w.Kind is WidgetKind.NextClass or WidgetKind.Today){var schedule=Json.Schedule(data.Obj("calendar"),Json.Now);var next=schedule.Current??schedule.Next;summary=next==null?"暂无课程":next.Clock("start")+" "+next.S("title");}
+        else if(w.Kind==WidgetKind.Website){var rows=data.Obj("services").Rows("items");summary=rows.Count(x=>x.Obj("data").S("status")=="up")+" / "+rows.Count+" 正常";}
+        else summary=WidgetConfig.Name(w.Kind)+" · 点击查看";
+        var body=new Grid();
+        if(iconOnly)body.Children.Add(UI.Icon(UI.IconFor(w.Kind),s,16));
+        else {var text=UI.Text(summary,s,10,true);text.TextWrapping=TextWrapping.NoWrap;text.VerticalAlignment=VerticalAlignment.Center;body.Children.Add(text);}
+        var button=UI.Button("",s,details);button.Content=body;button.MinHeight=0;button.Padding=new(0);button.Margin=new(0);button.BorderThickness=new(0);button.Background=Brushes.Transparent;button.ToolTip=title+"\n"+summary;
+        return button;
+    }
     public static string Title(WidgetConfig w, DataHub hub) => w.Title != "" ? w.Title : w.Kind == WidgetKind.Device ? hub.Overview.Rows("nodes").FirstOrDefault(n => n.S("id") == w.Binding)?.S("name") ?? "设备监控" : w.Kind == WidgetKind.Website && w.Binding != "" ? hub.Overview.Obj("services").Rows("items").FirstOrDefault(n => n.S("id") == w.Binding)?.S("name") ?? "网站与证书" : WidgetConfig.Name(w.Kind);
     public static FrameworkElement Build(WidgetConfig w, DataHub hub, Skin s, Action details)
     {
@@ -166,7 +181,7 @@ public static class WidgetRenderer
                     var p = new StackPanel();
                     p.Children.Add(UI.Caption(metrics[i].Item1, s));
                     string metric = w.Width < 230 && node[metrics[i].Item2] != null ? node.N(metrics[i].Item2).ToString("0", System.Globalization.CultureInfo.InvariantCulture)+"%" : node.Percent(metrics[i].Item2);
-                    p.Children.Add(UI.Text(metric, s, w.Width < 230 ? 16 : small ? 18 : 24, true));
+                    p.Children.Add(UI.Text(metric, s, w.Width < 160 ? 12 : w.Width < 230 ? 16 : small ? 18 : 24, true));
                     Grid.SetColumn(p, i);
                     row.Children.Add(p);
                 }

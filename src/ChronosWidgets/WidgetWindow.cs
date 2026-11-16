@@ -15,6 +15,7 @@ public sealed class WidgetWindow : Window
 
     readonly Border _frame = new();
     WidgetConfig? _layout;
+    int _density;
     WidgetConfig Layout => _layout ?? Config;
     readonly Viewbox _viewport = new() { Stretch = Stretch.Fill, ClipToBounds = true };
     readonly Grid _root = new();
@@ -259,11 +260,21 @@ public sealed class WidgetWindow : Window
     public void SetPlacement(AdaptivePlacement placement, Display display)
     {
         var view = Config.Copy();
+        _density=placement.Density;
         view.Monitor=display.Id; view.X=(placement.Pixels.X-display.Work.X)/display.Scale; view.Y=(placement.Pixels.Y-display.Work.Y)/display.Scale;
         view.Width=placement.Pixels.Width/display.Scale; view.Height=placement.Pixels.Height/display.Scale;
         _layout=view;
         double desired=Math.Min(display.Work.Width/1920,display.Work.Height/1080)/display.Scale;
-        double scale=Math.Max(1,Math.Min(desired,view.Width/180));
+        double scale=_density>=2?1:Math.Max(1,Math.Min(desired,Math.Min(view.Width/160,view.Height/144)));
+        _header.Visibility=_density>=3?Visibility.Collapsed:Visibility.Visible;
+        _root.RowDefinitions[0].Height=new GridLength(_density>=3?0:_density>=2?20:_density==1?26:32);
+        _root.RowDefinitions[2].Height=new GridLength(_density>0?0:18);
+        _source.Visibility=_density>0?Visibility.Collapsed:Visibility.Visible;
+        _frame.Padding=_density>=2?new Thickness(3):_density==1?new Thickness(6,4,6,4):new Thickness(12,8,12,10);
+        _body.Margin=_density>=2?new Thickness(0):new Thickness(0,4,0,4);
+        _title.FontSize=_density>=2?10:12;
+        _header.ColumnDefinitions[0].Width=new GridLength(_density>=2?18:25);
+        _header.ColumnDefinitions[2].Width=new GridLength(_density>=2?18:32);
         _frame.Width=Math.Max(1,view.Width/scale-10); _frame.Height=Math.Max(1,view.Height/scale-10);
         Width=view.Width; Height=view.Height;
         _desktop?.Place(view); ApplySkin(); Render(); Opacity=1;
@@ -347,7 +358,7 @@ public sealed class WidgetWindow : Window
         var s = Skin;
         _title.Text = WidgetRenderer.Title(Config, _app.Hub);
         var render = Config.Copy(); render.Width = _frame.Width; render.Height = _frame.Height;
-        _body.Content = WidgetRenderer.Build(render, _app.Hub, s, () => _app.OpenDetails(Config));
+        _body.Content = _density>=2 ? WidgetRenderer.BuildMicro(render,_app.Hub,s,()=>_app.OpenDetails(Config),_density>=3) : WidgetRenderer.Build(render, _app.Hub, s, () => _app.OpenDetails(Config));
         _source.Text = Config.ClickThrough ? "鼠标穿透 · 从托盘恢复" : _app.Hub.Provenance(Config);
         _title.ToolTip = _title.Text;
     }

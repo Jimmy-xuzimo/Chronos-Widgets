@@ -73,13 +73,13 @@ public static class UI
     public static TextBlock Text(string text, Skin s, double size = 14, bool bold = false, bool muted = false) => new()
     {
         Text = text,
-        FontSize = Math.Max(12,size),
+        FontSize = Math.Max(10,size),
         Foreground = muted ? s.Muted : s.Ink,
         FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
         FontFamily = DesktopDesign.Font,
         TextWrapping = TextWrapping.Wrap,
         TextTrimming = TextTrimming.CharacterEllipsis,
-        LineHeight = Math.Max(12,size) * 1.5
+        LineHeight = Math.Max(10,size) * 1.5
     };
     public static TextBlock Caption(string text, Skin s) => Text(text, s, 12, false, true);
     public static Border Panel(UIElement child, Skin s, double padding = 16) => new()
