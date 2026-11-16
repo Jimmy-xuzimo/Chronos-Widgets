@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms><Nullable>enable</Nullable><ImplicitUsings>disable</ImplicitUsings><ApplicationIcon>Assets/app.ico</ApplicationIcon>
-    <ApplicationManifest>app.manifest</ApplicationManifest><Version>1.1.1</Version><AssemblyName>ChronosWidgets</AssemblyName><RootNamespace>ChronosWidgets</RootNamespace><EnableWindowsTargeting>true</EnableWindowsTargeting><PublishTrimmed>false</PublishTrimmed><Deterministic>true</Deterministic></PropertyGroup>
- <ItemGroup><Resource Include="Assets\*.svg" /><Resource Include="Assets\app.ico" /></ItemGroup>
+    <ApplicationManifest>app.manifest</ApplicationManifest><Version>1.2.0</Version><AssemblyName>ChronosWidgets</AssemblyName><RootNamespace>ChronosWidgets</RootNamespace><EnableWindowsTargeting>true</EnableWindowsTargeting><PublishTrimmed>false</PublishTrimmed><Deterministic>true</Deterministic></PropertyGroup>
+ <ItemGroup><EmbeddedResource Include="../../design/desktop-design.json" LogicalName="Chronos.DesktopDesign.json" /><Resource Include="Assets\*.svg" /><Resource Include="Assets\app.ico" /></ItemGroup>
 </Project>

@@ -15,11 +15,11 @@ public static class WidgetRenderer
         {
             ClipToBounds = true
         };
-        bool small = w.Height < 190;
+        bool small = w.Height < 230 || w.Width < 260;
         int count = w.Height >= 290 ? 4 : small ? 1 : 2;
         void Text(string t, double size = 13, bool bold = false, bool muted = false, int lines = 2)
         {
-            var x = UI.Text(t, s, size, bold, muted);
+            var x = UI.Text(t, s, Math.Max(12,size), bold, muted);
             x.MaxHeight = lines * size * 1.5;
             x.Margin = new(0, 0, 0, 4);
             x.ToolTip = t;
@@ -165,7 +165,8 @@ public static class WidgetRenderer
                 {
                     var p = new StackPanel();
                     p.Children.Add(UI.Caption(metrics[i].Item1, s));
-                    p.Children.Add(UI.Text(node.Percent(metrics[i].Item2), s, small ? 18 : 24, true));
+                    string metric = w.Width < 230 && node[metrics[i].Item2] != null ? node.N(metrics[i].Item2).ToString("0", System.Globalization.CultureInfo.InvariantCulture)+"%" : node.Percent(metrics[i].Item2);
+                    p.Children.Add(UI.Text(metric, s, w.Width < 230 ? 16 : small ? 18 : 24, true));
                     Grid.SetColumn(p, i);
                     row.Children.Add(p);
                 }
@@ -304,7 +305,7 @@ public static class WidgetRenderer
                 Action update = () =>
                 {
                     clock.Text = Json.Now.ToString("HH:mm:ss");
-                    date.Text = Json.Now.ToString("yyyy年M月d日 dddd", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
+                    date.Text = Json.Now.ToString(w.Width < 230 ? "M月d日 ddd" : "yyyy年M月d日 dddd", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
                 };
                 root.Tag = update;
                 update();

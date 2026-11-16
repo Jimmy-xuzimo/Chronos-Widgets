@@ -56,7 +56,8 @@ public sealed class WidgetConfig
 
 public sealed class AppSettings
 {
-    public int SchemaVersion { get; set; } = 1;
+    public int SchemaVersion { get; set; } = 2;
+    public List<ScreenLayout> Screens { get; set; } = new();
     public string Theme { get; set; } = "macaron";
     public bool Dark { get; set; }
     public bool FollowSystemAppearance { get; set; }
@@ -68,8 +69,18 @@ public sealed class AppSettings
 
     public void Validate()
     {
-        if (SchemaVersion != 1)
+        if (SchemaVersion != 1 && SchemaVersion != 2)
             throw new FormatException("布局版本不受支持");
+        SchemaVersion = 2;
+        if (Screens == null || Screens.Count > 32) throw new FormatException("显示器布局无效");
+        foreach (var screen in Screens)
+        {
+            if (screen == null || screen.Monitor == null || screen.Monitor.Length > 512 || screen.Exclusions == null || screen.Exclusions.Count > 100) throw new FormatException("避让布局无效");
+            screen.Page = Math.Clamp(screen.Page, 0, 49);
+            foreach (var z in screen.Exclusions)
+                if (z == null || new[] {z.X,z.Y,z.Width,z.Height}.Any(v => !double.IsFinite(v)) || z.X < 0 || z.Y < 0 || z.Width <= 0 || z.Height <= 0 || z.X+z.Width > 1.000001 || z.Y+z.Height > 1.000001) throw new FormatException("避让区域超出屏幕");
+        }
+        if (Screens.Select(s => s.Monitor).Distinct().Count() != Screens.Count) throw new FormatException("显示器布局重复");
         if (!Themes.Ids.Contains(Theme) || !double.IsFinite(Transparency))
             throw new FormatException("外观配置无效");
         Transparency = Math.Clamp(Transparency, 0, 100);

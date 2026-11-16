@@ -29,7 +29,14 @@ public sealed class Storage
                     Dark = SystemDark()
                 };
             var c = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(p), Json.Options) ?? new();
+            bool migrated = c.SchemaVersion == 1;
+            if (migrated)
+            {
+                string backup = Path.Combine(DirectoryPath, "settings.v1.backup.json");
+                if (!File.Exists(backup)) File.Copy(p, backup);
+            }
             c.Validate();
+            if (migrated) Save(c);
             return c;
         }
         catch
@@ -111,6 +118,8 @@ public sealed class Storage
             w.Title = "";
             w.Monitor = "";
         }
+
+        safe.Screens.Clear(); // Hardware identity and desktop exclusion positions are private.
 
         return JsonSerializer.Serialize(safe, Json.Options);
     }

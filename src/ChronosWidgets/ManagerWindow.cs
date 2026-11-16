@@ -30,7 +30,7 @@ public sealed class ManagerWindow : Window
         MinWidth = 700;
         MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        FontFamily = new("Segoe UI Variable Text, Microsoft YaHei UI");
+        FontFamily = DesktopDesign.Font;
         UseLayoutRounding = true;
         _shell.ColumnDefinitions.Add(new() { Width = new GridLength(192) });
         _shell.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
@@ -89,7 +89,7 @@ public sealed class ManagerWindow : Window
             return;
         }
 
-        _status.Text = (_app.Hub == null ? "正在启动" : _app.Hub.Status) + "  ·  " + _app.Settings.Widgets.Count + " 个组件";
+        _status.Text = (_app.Hub == null ? "正在启动" : _app.Hub.Status) + "  ·  " + _app.Settings.Widgets.Count + " 个组件 · " + (_app.Workspace?.Status ?? "检测屏幕中");
         _notice.Text = _app.Message;
         _status.Foreground = _app.Skin.Muted;
         _notice.Foreground = _app.Skin.Accent;
@@ -125,7 +125,7 @@ public sealed class ManagerWindow : Window
         {
             Margin = new(2, 0, 0, 26)
         };
-        logo.Children.Add(UI.Icon("console", s, 38));
+        logo.Children.Add(UI.Icon("widgets", s, 38));
         logo.Children.Add(UI.Text("CHRONOS", s, 20, true));
         logo.Children.Add(UI.Caption("桌面工作空间", s));
         _nav.Children.Add(logo);
@@ -152,7 +152,7 @@ public sealed class ManagerWindow : Window
 
         _nav.Children.Add(UI.Caption("托盘持续运行\n关闭此窗口不会退出", s));
         _page.Children.Clear();
-        var heading = UI.Text(_section == "组件" ? "你的桌面，由你安排。" : _section, s, 27, true);
+        var heading = UI.Text(_section == "组件" ? "桌面组件" : _section, s, 23, true);
         heading.Margin = new(0, 0, 0, 8);
         _page.Children.Add(heading);
         switch (_section)
@@ -176,15 +176,16 @@ public sealed class ManagerWindow : Window
 
     void Widgets(Skin s)
     {
-        _page.Children.Add(UI.Text("逐个添加课程、设备与动态。锁定位置和始终置顶可分别设置。", s, 13, false, true));
+        _page.Children.Add(UI.Text("右侧 30% · 自动适配 DPI · 图标避让 · 空间不足分页", s, 13, false, true));
         var commands = new WrapPanel
         {
             Margin = new(0, 18, 0, 12)
         };
         commands.Children.Add(UI.Button("＋ 添加组件", s, () => AddMenu(s), true));
         var arrange = UI.Button("一键排布", s, _app.ArrangeWidgets);
-        arrange.ToolTip = "按显示器工作区排列，必要时缩小尺寸；已锁定组件不移动";
+        arrange.ToolTip = "按每屏右侧 30% 安全排布；自动避让图标，空间不足时分页";
         commands.Children.Add(arrange);
+        commands.Children.Add(UI.Button("屏幕布局", s, () => new LayoutPreviewWindow(_app) { Owner = this }.Show()));
         var undoLayout = UI.Button("撤销排布", s, _app.UndoArrangement);
         undoLayout.IsEnabled = _app.CanUndoArrangement;
         commands.Children.Add(undoLayout);
@@ -224,6 +225,8 @@ public sealed class ManagerWindow : Window
             };
             actions.Children.Add(UI.Button("详情", s, () => _app.OpenDetails(w)));
             actions.Children.Add(UI.Button("设置", s, () => _app.Edit(w)));
+            actions.Children.Add(UI.Button("↑", s, () => MoveOrder(w,-1)));
+            actions.Children.Add(UI.Button("↓", s, () => MoveOrder(w,1)));
             actions.Children.Add(UI.Button("删除", s, () => _app.Remove(w)));
             Grid.SetColumn(actions, 1);
             grid.Children.Add(actions);
@@ -238,6 +241,12 @@ public sealed class ManagerWindow : Window
         files.Children.Add(UI.Button("导入布局", s, Import));
         _page.Children.Add(files);
         _page.Children.Add(UI.Caption("导出仅包含组件与外观布局；设备／网站绑定和账号信息不会导出。", s));
+    }
+
+    void MoveOrder(WidgetConfig w, int delta)
+    {
+        int i=_app.Settings.Widgets.IndexOf(w), next=Math.Clamp(i+delta,0,_app.Settings.Widgets.Count-1);
+        _app.Settings.Widgets.RemoveAt(i);_app.Settings.Widgets.Insert(next,w);_app.Save();Render();
     }
 
     void AddMenu(Skin s)

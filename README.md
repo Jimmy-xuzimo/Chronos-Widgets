@@ -10,28 +10,28 @@ Chronos Widgets 是连接自托管 [Chronos Monitoring](https://github.com/Jimmy
 
 **首版：Windows 11 x64、简体中文、单服务器、只读详情、Apache 2.0。** 这不是 Windows 系统“小组件”面板的扩展，而是独立托盘应用。无需修改现有采集器，也无需预先安装 .NET 运行时。
 
-### 当前版本预览 · v1.1.1
+### 当前版本预览 · v1.2.0
 
-以下图片于 **2026-11-04** 从 v1.1.1 的真实 WPF 组件视觉树重新渲染，使用应用内置的虚构演示数据，组合在装饰背景上；不是私人桌面截图，也不代表默认自动排布的位置。没有使用生产账号、课程、设备或服务器地址。
+以下图片于 **2026-11-16** 从 v1.2.0 的真实 WPF 控件与自适应布局算法离屏生成，使用虚构演示数据与装饰桌面。右侧是实际安全排布结果的第一页，其余组件通过分页查看。没有读取生产账户、课程或私人桌面。
 
 **浅色 · 彩色**
 
-![v1.1.1 浅色组件：时钟天气、下一节课、网站证书、云服务器、NAS 与资讯，全部为虚构演示](docs/images/widgets-light.png)
+![v1.2.0 浅色组件：时钟天气、下一节课、网站证书、云服务器、NAS 与资讯，全部为虚构演示](docs/images/widgets-light.png)
 
 <details>
 <summary>查看深色与工业废土外观</summary>
 
 **深色 · 彩色**
 
-![v1.1.1 深色组件，全部为虚构数据](docs/images/widgets-dark.png)
+![v1.2.0 深色组件，全部为虚构数据](docs/images/widgets-dark.png)
 
 **深色 · 工业废土**
 
-![v1.1.1 工业废土组件，小圆角与锈橙强调，全部为虚构数据](docs/images/widgets-industrial.png)
+![v1.2.0 工业废土组件，小圆角与锈橙强调，全部为虚构数据](docs/images/widgets-industrial.png)
 
 </details>
 
-当前版本支持自动吸附、从屏幕右侧向下逐列排布、全局与单组件明暗模式，以及明亮／深暗／复杂壁纸预设。v1.1.1 还统一了右键菜单与子菜单的明暗配色，并改进安装升级时等待旧进程退出的处理。完整变化见 [发行说明](docs/RELEASE_NOTES.md)。
+**v1.2.0：每屏右侧 30%、自动适配 DPI、桌面图标避让、紧凑展示与分页。** 屏幕变化不反复修改用户原尺寸；安全空间不足时分页或收起，支持布局预览和自定义禁放区域。锁定位置仍会参与屏幕安全适配。详见 [屏幕适配与验证](docs/ADAPTIVE_DESKTOP.md)。
 
 ## Chronos 系列
 
@@ -77,7 +77,7 @@ Chronos Widgets 是连接自托管 [Chronos Monitoring](https://github.com/Jimmy
 
 ## 安装与连接
 
-1. 从 [Releases](https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases) 下载 `ChronosWidgets-1.1.1-win-x64-setup.exe`，可用同页 SHA256 校验。
+1. 从 [Releases](https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases) 下载 `ChronosWidgets-1.2.0-win-x64-setup.exe`，可用同页 SHA256 校验。
 2. 当前用户安装，无需管理员权限。安装后打开“连接”，填写自己的 **HTTPS 工作台根地址**、网页账号和密码。
 3. 可选择 Windows DPAPI 加密保存登录信息，下次启动自动恢复。也可先使用离线虚构演示。
 4. 添加组件并选择设备／网站／分类。课程订阅、采集器、天气地点、GitHub 凭据和资讯源在工作台网页维护。

@@ -1,8 +1,10 @@
-param([string]$Dotnet='dotnet',[string]$Iscc='',[switch]$SkipInstaller,[switch]$SkipTests)
+param([string]$Dotnet='dotnet',[string]$Iscc='',[string]$Python='python',[switch]$SkipInstaller,[switch]$SkipTests)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
+  & $Python scripts/check_desktop_design.py
+  if($LASTEXITCODE -ne 0){throw 'Desktop design check failed'}
   if(!$SkipTests){
     & $Dotnet run --project tests/ChronosWidgets.Tests -c Release
     if($LASTEXITCODE -ne 0){throw 'Tests failed'}
@@ -28,7 +30,7 @@ try {
     if(Test-Path -LiteralPath $innoLicense){Copy-Item -LiteralPath $innoLicense -Destination artifacts/publish/licenses/InnoSetup.txt}
     & $Iscc installer/ChronosWidgets.iss
     if($LASTEXITCODE -ne 0){throw 'Installer compilation failed'}
-    $package=Get-Item artifacts/ChronosWidgets-1.1.1-win-x64-setup.exe
+    $package=Get-Item artifacts/ChronosWidgets-1.2.0-win-x64-setup.exe
     $hash=(Get-FileHash $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText((Join-Path $root 'artifacts/SHA256SUMS.txt'),"$hash  $($package.Name)`n",[Text.UTF8Encoding]::new($false))
   }

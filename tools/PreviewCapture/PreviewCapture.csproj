@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
-    <StartupObject>PreviewCapture</StartupObject>
+    <StartupObject>AdaptivePreview</StartupObject>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/ChronosWidgets/ChronosWidgets.csproj" /></ItemGroup>
 </Project>

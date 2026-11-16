@@ -14,6 +14,9 @@ public sealed class WidgetWindow : Window
     public WidgetConfig Config { get; }
 
     readonly Border _frame = new();
+    WidgetConfig? _layout;
+    WidgetConfig Layout => _layout ?? Config;
+    readonly Viewbox _viewport = new() { Stretch = Stretch.Fill, ClipToBounds = true };
     readonly Grid _root = new();
     readonly Grid _header = new();
     readonly TextBlock _title = new();
@@ -36,8 +39,8 @@ public sealed class WidgetWindow : Window
         Title = "Chronos · " + WidgetConfig.Name(config.Kind);
         Width = config.Width;
         Height = config.Height;
-        MinWidth = 240;
-        MinHeight = 144;
+        MinWidth = 0;
+        MinHeight = 0;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -46,17 +49,19 @@ public sealed class WidgetWindow : Window
         ShowActivated = false;
         UseLayoutRounding = true;
         SnapsToDevicePixels = true;
-        Content = _frame;
+        Content = _viewport;
+        _viewport.Child = _frame;
+        Opacity = 0;
         _frame.Child = _root;
         _frame.Margin = new(5);
         _frame.BorderThickness = new(1);
         _frame.Padding = new(12, 8, 12, 10);
-        _root.RowDefinitions.Add(new() { Height = new GridLength(30) });
+        _root.RowDefinitions.Add(new() { Height = new GridLength(32) });
         _root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         _root.RowDefinitions.Add(new() { Height = new GridLength(18) });
         _header.ColumnDefinitions.Add(new() { Width = new GridLength(25) });
         _header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        _header.ColumnDefinitions.Add(new() { Width = new GridLength(28) });
+        _header.ColumnDefinitions.Add(new() { Width = new GridLength(32) });
         _header.Children.Add(_icon);
         _icon.HorizontalAlignment = HorizontalAlignment.Left;
         _title.FontSize = 12;
@@ -83,7 +88,7 @@ public sealed class WidgetWindow : Window
         _body.Margin = new(0, 4, 0, 4);
         _root.Children.Add(_body);
         Grid.SetRow(_source, 2);
-        _source.FontSize = 10;
+        _source.FontSize = 12;
         _source.TextTrimming = TextTrimming.CharacterEllipsis;
         _source.VerticalAlignment = VerticalAlignment.Bottom;
         _root.Children.Add(_source);
@@ -103,7 +108,7 @@ public sealed class WidgetWindow : Window
         _root.Children.Add(_grip);
         _header.MouseLeftButtonDown += (_, e) =>
         {
-            if (Config.Locked || ParentButton(e.OriginalSource as DependencyObject))
+            if (_layout == null || Config.Locked || ParentButton(e.OriginalSource as DependencyObject))
                 return;
             if (e.ClickCount == 2)
             {
@@ -151,9 +156,10 @@ public sealed class WidgetWindow : Window
         Loaded += (_, _) =>
         {
             Apply(true);
-            Opacity = 0;
-            UI.Fade(this, 1, 260);
+            if (_layout == null) Hide();
+            else Opacity = 1;
         };
+        DpiChanged += (_, _) => { Display.Invalidate(); _app.Workspace?.ScreenChanged(); };
         Closed += (_, _) =>
         {
             _closing = true;
@@ -191,14 +197,14 @@ public sealed class WidgetWindow : Window
 
     void Clock()
     {
-        WidgetRenderer.UpdateClock(_body.Content as FrameworkElement, Config, _app.Hub);
+        if (IsVisible) WidgetRenderer.UpdateClock(_body.Content as FrameworkElement, Layout, _app.Hub);
     }
 
     void BeginDrag(bool resize)
     {
         _dragStart = DesktopAttachment.Cursor();
-        _x = Config.X;
-        _y = Config.Y;
+        _x = Layout.X;
+        _y = Layout.Y;
         _width = Config.Width;
         _height = Config.Height;
         _moving = !resize;
@@ -208,83 +214,74 @@ public sealed class WidgetWindow : Window
 
     void Move(object sender, MouseEventArgs e)
     {
-        if (!_moving && !_resizing)
-            return;
-        var display = Display.Resolve(Config.Monitor);
-        var p = DesktopAttachment.Cursor();
-        double dx = (p.X - _dragStart.X) / display.Scale, dy = (p.Y - _dragStart.Y) / display.Scale;
-        if (_resizing)
+        if (!_moving && !_resizing) return;
+        if (_moving && _layout != null)
         {
-            Config.Width = Math.Clamp(_width + dx, 240, 1200);
-            Config.Height = Math.Clamp(_height + dy, 144, 1000);
-            Width = Config.Width;
-            Height = Config.Height;
+            var screen=_app.Workspace?.Screens.FirstOrDefault(s=>s.Display.Id==Layout.Monitor);
+            if(screen==null)return;
+            var cursor=DesktopAttachment.Cursor();
+            var origin=screen.Display.ToScreen(_x,_y);
+            var target=new Rect(Math.Clamp(origin.X+cursor.X-_dragStart.X,screen.Budget.Left,screen.Budget.Right-Layout.Width*screen.Display.Scale),Math.Clamp(origin.Y+cursor.Y-_dragStart.Y,screen.Budget.Top,screen.Budget.Bottom-Layout.Height*screen.Display.Scale),Layout.Width*screen.Display.Scale,Layout.Height*screen.Display.Scale);
+            var clearance=target;clearance.Inflate(4*screen.Display.Scale,4*screen.Display.Scale);
+            if(screen.Obstacles.Any(o=>clearance.IntersectsWith(o))||(!screen.Pager.IsEmpty&&clearance.IntersectsWith(screen.Pager))||screen.Items.Any(p=>p.Id!=Config.Id&&_app.Workspace!.IsOnPage(p.Id)&&clearance.IntersectsWith(p.Pixels)))return;
+            var drag=Layout.Copy();drag.X=(target.X-screen.Display.Work.X)/screen.Display.Scale;drag.Y=(target.Y-screen.Display.Work.Y)/screen.Display.Scale;
+            _desktop?.Place(drag);
         }
-        else
+        if (_resizing && _layout != null)
         {
-            Config.X = _x + dx;
-            Config.Y = _y + dy;
-            if (_app.Settings.Snap && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-            {
-                var snapped = LayoutEngine.Snap(Config, _app.Settings.Widgets, display.Work.Width / display.Scale, display.Work.Height / display.Scale, false);
-                Config.X = snapped.Position.X;
-                Config.Y = snapped.Position.Y;
-                _frame.BorderBrush = snapped.Snapped ? Skin.Accent : Skin.Line;
-            }
+            double delta = (DesktopAttachment.Cursor().Y-_dragStart.Y)/Display.Resolve(Layout.Monitor).Scale;
+            Config.Height = Math.Clamp(_height + delta,144,1000);
         }
-
-        _desktop?.Place(Config);
     }
-
     void EndDrag(object sender, MouseButtonEventArgs e)
     {
-        if (!_moving && !_resizing)
-            return;
-        bool moving = _moving;
-        _moving = false;
-        _resizing = false;
-        ReleaseMouseCapture();
+        if (!_moving && !_resizing) return;
+        bool moving = _moving; _moving = _resizing = false; ReleaseMouseCapture();
         if (moving)
         {
             var cursor = DesktopAttachment.Cursor();
-            var target = Display.All().FirstOrDefault(s => s.Bounds.Contains(cursor));
-            var prior = Display.Resolve(Config.Monitor);
-            if (target != null && target.Id != prior.Id)
+            var target = _app.Workspace?.Screens.FirstOrDefault(s=>s.Budget.Contains(cursor));
+            if (target != null)
             {
-                var screen = prior.ToScreen(Config.X, Config.Y);
-                var point = target.ToLocal(screen);
-                Config.Monitor = target.Id;
-                Config.X = point.X;
-                Config.Y = point.Y;
+                Config.Monitor = target.Display.Id;
+                var before = target.Items.Where(p=>p.Page==Math.Clamp(_app.Workspace!.Setting(target.Display.Id).Page,0,Math.Max(0,target.Pages-1)) && p.Id!=Config.Id).OrderBy(p=>p.Pixels.Y).FirstOrDefault(p=>p.Pixels.Y>cursor.Y);
+                if (before != null)
+                {
+                    _app.Settings.Widgets.Remove(Config);
+                    int index = _app.Settings.Widgets.FindIndex(w=>w.Id==before.Id);
+                    _app.Settings.Widgets.Insert(Math.Max(0,index),Config);
+                }
             }
         }
+        _app.Save(); _app.Workspace?.Reflow();
+    }
 
-        if (_app.Settings.Snap && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-        {
-            var display = Display.Resolve(Config.Monitor);
-            var snapped = LayoutEngine.Snap(Config, _app.Settings.Widgets, display.Work.Width / display.Scale, display.Work.Height / display.Scale, true);
-            Config.X = snapped.Position.X;
-            Config.Y = snapped.Position.Y;
-        }
-
-        ApplySkin();
-        _app.Save();
-        _desktop?.Place(Config);
-        Render();
+    public void SetPlacement(AdaptivePlacement placement, Display display)
+    {
+        var view = Config.Copy();
+        view.Monitor=display.Id; view.X=(placement.Pixels.X-display.Work.X)/display.Scale; view.Y=(placement.Pixels.Y-display.Work.Y)/display.Scale;
+        view.Width=placement.Pixels.Width/display.Scale; view.Height=placement.Pixels.Height/display.Scale;
+        _layout=view;
+        double desired=Math.Min(display.Work.Width/1920,display.Work.Height/1080)/display.Scale;
+        double scale=Math.Max(1,Math.Min(desired,view.Width/180));
+        _frame.Width=Math.Max(1,view.Width/scale-10); _frame.Height=Math.Max(1,view.Height/scale-10);
+        Width=view.Width; Height=view.Height;
+        _desktop?.Place(view); ApplySkin(); Render(); Opacity=1;
     }
 
     public void Apply(bool reattach = false)
     {
         if (_closing)
             return;
-        Width = Config.Width;
-        Height = Config.Height;
+        if (_layout == null) return;
+        Width = Layout.Width;
+        Height = Layout.Height;
         ApplySkin();
         if (_desktop != null)
         {
             if (reattach)
                 _desktop.Apply(Config.Topmost, Config.ClickThrough);
-            _desktop.Place(Config);
+            _desktop.Place(Layout);
         }
 
         Render();
@@ -332,7 +329,7 @@ public sealed class WidgetWindow : Window
         _frame.CornerRadius = new(s.Industrial ? 5 : 20);
         _frame.Effect = _app.Settings.PowerSaving || s.Industrial ? null : new DropShadowEffect
         {
-            BlurRadius = 12,
+            BlurRadius = 5,
             ShadowDepth = 2,
             Opacity = .12,
             Color = Colors.Black
@@ -349,7 +346,8 @@ public sealed class WidgetWindow : Window
     {
         var s = Skin;
         _title.Text = WidgetRenderer.Title(Config, _app.Hub);
-        _body.Content = WidgetRenderer.Build(Config, _app.Hub, s, () => _app.OpenDetails(Config));
+        var render = Config.Copy(); render.Width = _frame.Width; render.Height = _frame.Height;
+        _body.Content = WidgetRenderer.Build(render, _app.Hub, s, () => _app.OpenDetails(Config));
         _source.Text = Config.ClickThrough ? "鼠标穿透 · 从托盘恢复" : _app.Hub.Provenance(Config);
         _title.ToolTip = _title.Text;
     }

@@ -17,7 +17,7 @@ public static class Themes
 {
     public static readonly Palette[] All =
     {
-        new("macaron", "彩色", "#D4E8DF", "#DED9EF", "#42566D", "#D5E1F4"),
+        new("macaron", "彩色", DesktopDesign.Gradient(0), DesktopDesign.Gradient(1), DesktopDesign.Color("accent"), "#D5E1F4"),
         new("mint", "薄荷绿", "#C6E9DD", "#D5E7F3", "#246850", "#8EDFC0"),
         new("sky", "天空蓝", "#C8DEF5", "#D8CFF1", "#375FA1", "#A5C7FA"),
         new("lavender", "薰衣紫", "#D9D0EF", "#EEE0EF", "#655192", "#C7B6F1"),
@@ -43,12 +43,12 @@ public sealed class Skin
         Dark = dark;
     }
 
-    public SolidColorBrush Ink => UI.Brush(Dark ? "#F4F7FC" : "#1D293B");
-    public SolidColorBrush Muted => UI.Brush(Dark ? "#C9D3E2" : "#516176");
+    public SolidColorBrush Ink => UI.Brush(Dark ? "#F4F7FC" : DesktopDesign.Color("ink"));
+    public SolidColorBrush Muted => UI.Brush(Dark ? "#C9D3E2" : DesktopDesign.Color("muted"));
     public SolidColorBrush Accent => UI.Brush(Dark ? Palette.DarkAccent : Palette.Accent);
     public SolidColorBrush Line => UI.Brush(Dark ? "#354958" : "#DAE1E8");
-    public SolidColorBrush Canvas => UI.Brush(Industrial ? (Dark ? "#191B1B" : "#E6E1D5") : (Dark ? "#131922" : "#F4F6F8"));
-    public SolidColorBrush Surface => UI.Brush(Industrial ? (Dark ? "#242725" : "#F0EDE5") : (Dark ? "#1D2634" : "#FFFFFF"));
+    public SolidColorBrush Canvas => UI.Brush(Industrial ? (Dark ? "#191B1B" : "#E6E1D5") : (Dark ? "#131922" : DesktopDesign.Color("canvas")));
+    public SolidColorBrush Surface => UI.Brush(Industrial ? (Dark ? "#242725" : "#F0EDE5") : (Dark ? "#1D2634" : DesktopDesign.Color("surface")));
 
     public Brush Card(double transparency)
     {
@@ -73,15 +73,15 @@ public static class UI
     public static TextBlock Text(string text, Skin s, double size = 14, bool bold = false, bool muted = false) => new()
     {
         Text = text,
-        FontSize = size,
+        FontSize = Math.Max(12,size),
         Foreground = muted ? s.Muted : s.Ink,
         FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-        FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"),
+        FontFamily = DesktopDesign.Font,
         TextWrapping = TextWrapping.Wrap,
         TextTrimming = TextTrimming.CharacterEllipsis,
-        LineHeight = size * 1.5
+        LineHeight = Math.Max(12,size) * 1.5
     };
-    public static TextBlock Caption(string text, Skin s) => Text(text, s, 11, false, true);
+    public static TextBlock Caption(string text, Skin s) => Text(text, s, 12, false, true);
     public static Border Panel(UIElement child, Skin s, double padding = 16) => new()
     {
         Child = child,
@@ -98,7 +98,7 @@ public static class UI
         {
             Content = text,
             Padding = new Thickness(14, 8, 14, 8),
-            MinHeight = 38,
+            MinHeight = DesktopDesign.Number("buttonHeight"),
             Margin = new(0, 0, 8, 6),
             Background = primary ? s.Accent : s.Surface,
             Foreground = primary ? (s.Dark ? Brush("#17212D") : Brush("#FFFFFF")) : s.Ink,
@@ -108,7 +108,7 @@ public static class UI
             Cursor = System.Windows.Input.Cursors.Hand
         };
         var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(s.Industrial ? 4 : 10));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(s.Industrial ? 4 : DesktopDesign.Number("controlRadius")));
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
         border.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));

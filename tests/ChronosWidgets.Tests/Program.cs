@@ -76,6 +76,7 @@ public static class Checks
         Directory.CreateDirectory(dir);
         try
         {
+            AdaptiveChecks.Run();
             var settings = new AppSettings
             {
                 Widgets = new()
@@ -100,7 +101,7 @@ public static class Checks
             var export = Storage.Export(settings);
             Check(!export.Contains("private-") && !export.Contains("Password"), "layout export strips bindings labels monitors and credentials");
             Check(Storage.Import(export).Widgets.Count == 1, "safe import");
-            Reject(() => Storage.Import("{\"SchemaVersion\":2}"), "future schema rejected");
+            Reject(() => Storage.Import("{\"SchemaVersion\":3}"), "future schema rejected");
             Reject(() => Storage.Import("{\"Widgets\":null}"), "null list rejected");
             Reject(() => Storage.Import("{\"Widgets\":[null]}"), "null widget rejected");
             var bad = new AppSettings

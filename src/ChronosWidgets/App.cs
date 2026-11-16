@@ -32,6 +32,8 @@ public sealed class App : System.Windows.Application
     WidgetConfig? _removed;
     List<WidgetConfig>? _arrangementUndo;
     public bool CanUndoArrangement => _arrangementUndo != null;
+    public AdaptiveWorkspace? Workspace { get; private set; }
+    public void RefreshVisibility() => Tick();
 
     DateTimeOffset _undoUntil;
     public bool Exiting => _exiting;
@@ -136,6 +138,7 @@ public sealed class App : System.Windows.Application
             HotkeyStatus = Native.RegisterHotKey(handle, 1, 0x4007, 0x57) ? "Ctrl + Alt + Shift + W 打开管理器" : "快捷键被占用，请使用托盘打开管理器";
         };
         SetupTray();
+        Workspace = new(this);
         Manager.Show();
         if (args.Contains("--background"))
             Manager.Hide();
@@ -171,6 +174,8 @@ public sealed class App : System.Windows.Application
         Manager.RefreshStatus();
         if (args.Contains("--validate") && args.Contains("--demo") && dir != null)
             await Diagnostics.Run(this);
+        if (args.Contains("--validate-adaptive") && args.Contains("--demo") && dir != null)
+            await AdaptiveValidation.Run(this);
     }
 
     async Task SendCommand(string command)
@@ -236,6 +241,9 @@ public sealed class App : System.Windows.Application
         menu.Items.Add("显示／隐藏全部", null, (_, _) => ToggleVisibility());
         menu.Items.Add("解锁并恢复鼠标操作", null, (_, _) => UnlockAll());
         menu.Items.Add("一键自动排布", null, (_, _) => ArrangeWidgets());
+        menu.Items.Add("组件上一页", null, (_, _) => { foreach (var s in Workspace?.Screens ?? Array.Empty<AdaptiveScreen>()) Workspace?.ChangePage(s.Display.Id, -1); });
+        menu.Items.Add("组件下一页", null, (_, _) => { foreach (var s in Workspace?.Screens ?? Array.Empty<AdaptiveScreen>()) Workspace?.ChangePage(s.Display.Id, 1); });
+        menu.Items.Add("重新检测桌面", null, async (_, _) => { if (Workspace != null) await Workspace.Detect(); });
         menu.Items.Add("锁定全部位置", null, (_, _) => LockAll());
         menu.Items.Add("退出", null, (_, _) => ExitApp());
         _tray.ContextMenuStrip = menu;
@@ -255,6 +263,7 @@ public sealed class App : System.Windows.Application
     public void Save()
     {
         Store.Save(Settings);
+        Workspace?.Schedule();
         ConfigurationChanged?.Invoke();
         Manager?.RefreshStatus();
     }
@@ -316,6 +325,7 @@ public sealed class App : System.Windows.Application
         var window = new WidgetWindow(this, w);
         Windows[w.Id] = window;
         DesktopAttachment.Show(window, w.Topmost);
+        Workspace?.Schedule();
     }
 
     public void Recommended()
@@ -451,7 +461,6 @@ public sealed class App : System.Windows.Application
             c.Locked = false;
             c.ClickThrough = false;
             Windows[c.Id].Apply(true);
-            Windows[c.Id].SetVisible(true);
         }
 
         Save();
@@ -466,7 +475,7 @@ public sealed class App : System.Windows.Application
         bool any = false;
         foreach (var w in Windows.Values.ToArray())
         {
-            bool show = !_hidden && !_locked && !_suspended && !(w.Config.Topmost && Settings.AvoidFullscreen && Native.FullscreenOn(Display.Resolve(w.Config.Monitor)));
+            bool show = (Workspace?.IsOnPage(w.Config.Id) ?? false) && !_hidden && !_locked && !_suspended && !(w.Config.Topmost && Settings.AvoidFullscreen && Native.FullscreenOn(Display.Resolve(w.Config.Monitor)));
             if (!w.CanRestore)
             {
                 if (show)
@@ -481,6 +490,7 @@ public sealed class App : System.Windows.Application
             any |= show;
         }
 
+        Workspace?.PagerVisibility(!_hidden && !_locked && !_suspended);
         Hub.Paused = _locked || _suspended;
         Hub.ConsumersVisible = any || Manager.IsVisible || _details.Any(d => d.IsVisible);
     }
@@ -499,27 +509,25 @@ public sealed class App : System.Windows.Application
         else if (e.Mode == PowerModes.Resume)
             _suspended = false;
         Tick();
-        if (e.Mode == PowerModes.Resume && !_locked)
+        if (e.Mode == PowerModes.Resume && !_locked) {
+            Display.Invalidate(); Workspace?.Schedule();
+            if (Workspace != null) _ = Workspace.Detect();
             Hub.Refresh();
+        }
     });
     void OnDisplays(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
     {
         Display.Invalidate();
-        RestoreWidgets();
+        Workspace?.ScreenChanged();
+        Workspace?.Schedule();
+        if (Workspace != null) _ = Workspace.Detect();
     });
     public void ArrangeWidgets()
     {
-        var plan = LayoutEngine.Arrange(Settings.Widgets, Display.All());
-        if (!plan.Success)
-        {
-            Message = plan.Message;
-            Manager.RefreshStatus();
-            return;
-        }
-
         _arrangementUndo = Settings.Widgets.Select(w => w.Copy()).ToList();
-        ReplaceLayout(plan.Widgets);
-        Message = plan.Message;
+        foreach (var w in Settings.Widgets) { w.Width=320; w.Height=224; }
+        Save(); Workspace?.Reflow();
+        Message = "已恢复推荐尺寸与安全排布；可撤销";
         Manager.ShowWidgets();
     }
 
@@ -548,6 +556,8 @@ public sealed class App : System.Windows.Application
 
     void RestoreWidgets()
     {
+        Workspace?.Schedule();
+        if (Workspace != null) _ = Workspace.Detect();
         if (_exiting)
             return;
         foreach (var window in Windows.Values.ToArray())
@@ -561,6 +571,8 @@ public sealed class App : System.Windows.Application
 
     void OnPreference(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.InvokeAsync(() =>
     {
+        Display.Invalidate(); Workspace?.Schedule();
+        if (Workspace != null) _ = Workspace.Detect();
         if (!Settings.FollowSystemAppearance)
             return;
         bool dark = Storage.SystemDark();
@@ -654,6 +666,7 @@ public sealed class App : System.Windows.Application
         SystemEvents.PowerModeChanged -= OnPower;
         SystemEvents.DisplaySettingsChanged -= OnDisplays;
         SystemEvents.UserPreferenceChanged -= OnPreference;
+        Workspace?.Dispose();
         Hub?.Dispose();
         foreach (var w in Windows.Values.ToArray())
             try
