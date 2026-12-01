@@ -130,7 +130,7 @@ public sealed class DetailsWindow : Window
         _status.Margin = new(0, 12, 0, 0);
         _status.TextWrapping = TextWrapping.Wrap;
         _root.Children.Add(_status);
-        _root.Children.Add(new ScrollViewer { Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new(0, 0, 10, 0) });
+        _root.Children.Add(UI.Scroll(_body, app.Skin));
         Loaded += (_, _) =>
         {
             Height = Math.Min(Height, SystemParameters.WorkArea.Height - 30);
@@ -217,7 +217,7 @@ public sealed class DetailsWindow : Window
 
     public void ApplyTheme()
     {
-        Background = _app.Skin.Canvas;
+        Background = _app.Skin.Backdrop;
         UI.UpdateTitleBar(this, _app.Settings.Dark);
         BuildToolbar();
         Render();

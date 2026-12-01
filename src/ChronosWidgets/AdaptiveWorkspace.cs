@@ -22,13 +22,8 @@ public sealed class AdaptiveWorkspace : IDisposable
     public AdaptiveWorkspace(App app)
     {
         _app = app;
-        _watcher = DesktopObstacles.Watch(() => app.Dispatcher.InvokeAsync(() => {
-            if (_disposed) return;
-            _icons = new(false, Array.Empty<Rect>());
-            foreach (var w in _app.Windows.Values) w.SetVisible(false);
-            _debounce.Stop(); _debounce.Start();
-        }));
-        _debounce.Tick += async (_, _) => { _debounce.Stop(); if (!_icons.Known) await Detect(); Reflow(); };
+        _watcher = DesktopObstacles.Watch(() => app.Dispatcher.InvokeAsync(Schedule));
+        _debounce.Tick += async (_, _) => { _debounce.Stop(); await Detect(); Reflow(); };
         _probe.Tick += async (_, _) => await Detect();
         _probe.Start();
         _ = Detect();
@@ -36,8 +31,6 @@ public sealed class AdaptiveWorkspace : IDisposable
     public void Schedule() { if (_disposed) return; _debounce.Stop(); _debounce.Start(); }
     public void ScreenChanged()
     {
-        Screens=Array.Empty<AdaptiveScreen>();
-        foreach(var w in _app.Windows.Values) w.SetVisible(false);
         Schedule();
     }
     public async Task Detect()
@@ -48,11 +41,14 @@ public sealed class AdaptiveWorkspace : IDisposable
         {
             var snapshot = await _reading;
             if (_disposed) return;
-            bool changed = snapshot.Known != _icons.Known || !snapshot.Bounds.SequenceEqual(_icons.Bounds);
+            // Explorer may briefly recreate its ListView during Refresh. Keep
+            // the last measured geometry until the replacement is readable.
+            if (!snapshot.Known) return;
+            snapshot = snapshot with { Bounds = snapshot.Bounds.OrderBy(r => r.X).ThenBy(r => r.Y).ThenBy(r => r.Width).ThenBy(r => r.Height).ToArray() };
+            bool changed = !_icons.Known || !snapshot.Bounds.SequenceEqual(_icons.Bounds);
             _icons = snapshot;
-            if (changed || Screens.Count == 0) Schedule();
+            if (changed || Screens.Count == 0) Reflow();
         }
-        else { _icons = new(false, Array.Empty<Rect>()); Schedule(); }
     }
     public ScreenLayout Setting(string id)
     {

@@ -47,190 +47,127 @@ public sealed record Display(string Id, string Name, Rect Bounds, Rect Work, dou
 
 public sealed class DesktopAttachment
 {
+    // Keep WPF windows in this process and anchor their Z order to the icon
+    // host. Explorer and wallpaper applications retain ownership of their layers.
+    static readonly HashSet<IntPtr> WidgetHandles = new();
+    static IntPtr _iconHost;
     readonly Window _window;
     IntPtr _hwnd;
-    long _style;
-    IntPtr _parent;
-    IntPtr _desktopOwner, _originalOwner;
-    long _originalEx;
+    bool _topmost;
+
     public bool Attached { get; private set; }
     public bool Alive => _hwnd != IntPtr.Zero && Native.IsWindow(_hwnd);
     public string Status { get; private set; } = "等待桌面窗口";
 
-    public DesktopAttachment(Window window)
-    {
-        _window = window;
-    }
+    public DesktopAttachment(Window window) => _window = window;
 
     public void Initialize()
     {
         _hwnd = new WindowInteropHelper(_window).Handle;
-        _style = Native.GetWindowLongPtr(_hwnd, -16).ToInt64();
-        _originalOwner = Native.GetWindow(_hwnd, 4);
-        _originalEx = Native.GetWindowLongPtr(_hwnd, -20).ToInt64();
-        Native.SetWindowLongPtr(_hwnd, -20, new IntPtr(Native.GetWindowLongPtr(_hwnd, -20).ToInt64() | 0x80));
+        WidgetHandles.Add(_hwnd);
+        _window.Closed += (_, _) => WidgetHandles.Remove(_hwnd);
+        SetInputStyle(false);
+    }
+
+    void SetInputStyle(bool clickThrough)
+    {
+        const long toolWindow = 0x80, noActivate = 0x08000000, transparent = 0x20;
+        long style = Native.GetWindowLongPtr(_hwnd, -20).ToInt64() | toolWindow | noActivate;
+        Native.SetWindowLongPtr(_hwnd, -20, new IntPtr(clickThrough ? style | transparent : style & ~transparent));
     }
 
     public void Apply(bool topmost, bool through)
     {
-        if (_hwnd == IntPtr.Zero)
-            Initialize();
-        Detach();
+        if (!Alive) return;
+        _topmost = topmost;
+        _window.Topmost = topmost;
+        SetInputStyle(through);
         if (topmost)
         {
-            _window.Topmost = true;
+            WidgetHandles.Remove(_hwnd);
+            Attached = false;
             Status = "始终置顶";
-        }
-        else
-        {
-            _window.Topmost = false;
-            var worker = FindDesktop();
-            if (worker == Native.FindWindow("Progman", null) && worker != IntPtr.Zero)
-            {
-                // Keep WPF layered windows top-level: newer Explorer compositors may
-                // accept SetParent yet never composite a transparent child window.
-                Native.SetWindowLongPtr(_hwnd, -8, worker);
-                if (Native.GetWindow(_hwnd, 4) == worker)
-                {
-                    _desktopOwner = worker;
-                    Status = "桌面伴随模式 · 兼容渲染";
-                }
-                else
-                    Status = "桌面关联失败 · 普通浮窗";
-            }
-            else if (worker != IntPtr.Zero && Native.IsWindow(worker))
-            {
-                var childDpi = Native.GetWindowDpiAwarenessContext(_hwnd);
-                var parentDpi = Native.GetWindowDpiAwarenessContext(worker);
-                if (!Native.AreDpiAwarenessContextsEqual(childDpi, parentDpi))
-                {
-                    Status = "桌面层缩放不兼容 · 普通浮窗";
-                }
-                else
-                {
-                    Native.SetWindowLongPtr(_hwnd, -16, new IntPtr((_style & ~0x80000000L) | 0x40000000L));
-                    Marshal.SetLastPInvokeError(0);
-                    Native.SetParent(_hwnd, worker);
-                    if (Native.GetParent(_hwnd) == worker)
-                    {
-                        _parent = worker;
-                        Attached = true;
-                        Status = "已贴在桌面";
-                    }
-                    else
-                    {
-                        Native.SetWindowLongPtr(_hwnd, -16, new IntPtr(_style));
-                        Status = "桌面挂载失败 · 普通浮窗";
-                    }
-                }
-            }
-            else
-                Status = "未找到桌面层 · 普通浮窗";
+            return;
         }
 
-        long ex = Native.GetWindowLongPtr(_hwnd, -20).ToInt64();
-        if (_desktopOwner != IntPtr.Zero)
-            ex |= 0x08000000L;
-        Native.SetWindowLongPtr(_hwnd, -20, new IntPtr(through ? ex | 0x20 : ex & ~0x20));
+        WidgetHandles.Add(_hwnd);
+        MaintainDesktopLayer();
     }
 
     public static IntPtr FindDesktop()
     {
-        var progman = Native.FindWindow("Progman", null);
-        IntPtr worker = IntPtr.Zero;
-        if (progman == IntPtr.Zero)
-            return worker;
-        Native.SendMessageTimeout(progman, 0x052C, IntPtr.Zero, IntPtr.Zero, 2, 1000, out _);
-        Native.EnumWindows((top, _) =>
+        if (Native.IsWindow(_iconHost) && Native.FindWindowEx(_iconHost, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
+            return _iconHost;
+
+        _iconHost = IntPtr.Zero;
+        var shell = Native.GetShellWindow();
+        if (shell == IntPtr.Zero) return IntPtr.Zero;
+        Native.GetWindowThreadProcessId(shell, out var explorer);
+        Native.EnumWindows((window, _) =>
         {
-            if (Native.FindWindowEx(top, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
-                worker = Native.FindWindowEx(IntPtr.Zero, top, "WorkerW", null);
-            return true;
+            Native.GetWindowThreadProcessId(window, out var process);
+            if (process != explorer || Native.FindWindowEx(window, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero)
+                return true;
+            _iconHost = window;
+            return false;
         }, IntPtr.Zero);
-        if (worker == IntPtr.Zero && Native.FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
-            worker = progman;
-        return worker;
+        return _iconHost;
     }
 
-    public static void Show(Window window, bool topmost)
-    {
-        var parent = topmost ? IntPtr.Zero : FindDesktop();
-        if (parent == Native.FindWindow("Progman", null))
-            parent = IntPtr.Zero;
-        var old = parent == IntPtr.Zero ? IntPtr.Zero : Native.SetThreadDpiAwarenessContext(Native.GetWindowDpiAwarenessContext(parent));
-        try
-        {
-            window.Show();
-        }
-        finally
-        {
-            if (old != IntPtr.Zero)
-                Native.SetThreadDpiAwarenessContext(old);
-        }
-    }
+    public static void Show(Window window, bool topmost) => window.Show();
 
-    public void Detach()
-    {
-        if (_hwnd == IntPtr.Zero)
-            return;
-        if (Attached)
-        {
-            Native.SetParent(_hwnd, IntPtr.Zero);
-            Native.SetWindowLongPtr(_hwnd, -16, new IntPtr(_style));
-        }
-
-        if (_desktopOwner != IntPtr.Zero)
-        {
-            Native.SetWindowLongPtr(_hwnd, -8, _originalOwner);
-            long ex = Native.GetWindowLongPtr(_hwnd, -20).ToInt64();
-            Native.SetWindowLongPtr(_hwnd, -20, new IntPtr((ex & ~0x08000000L) | (_originalEx & 0x08000000L)));
-            _desktopOwner = IntPtr.Zero;
-        }
-
-        _parent = IntPtr.Zero;
-        Attached = false;
-    }
+    public void Detach() => WidgetHandles.Remove(_hwnd);
 
     public void Place(WidgetConfig config)
     {
+        if (!Alive) return;
         var display = Display.Resolve(config.Monitor);
-        double width = Math.Min(config.Width, display.Work.Width / display.Scale), height = Math.Min(config.Height, display.Work.Height / display.Scale);
-        double x = Math.Clamp(config.X, 0, Math.Max(0, display.Work.Width / display.Scale - width)), y = Math.Clamp(config.Y, 0, Math.Max(0, display.Work.Height / display.Scale - height));
-        var p = display.ToScreen(x, y);
-        var point = new Native.Point
-        {
-            X = (int)Math.Round(p.X),
-            Y = (int)Math.Round(p.Y)
-        };
-        if (Attached && Native.IsWindow(_parent))
-            Native.ScreenToClient(_parent, ref point);
-        else if (Attached)
-        {
-            Attached = false;
-            Status = "桌面窗口已变化，等待恢复";
-        }
-
-        Native.SetWindowPos(_hwnd, _window.Topmost ? new IntPtr(-1) : IntPtr.Zero, point.X, point.Y, (int)Math.Round(width * display.Scale), (int)Math.Round(height * display.Scale), 0x0010 | 0x0004);
-        MaintainDesktopLayer();
+        double width = Math.Min(config.Width, display.Work.Width / display.Scale);
+        double height = Math.Min(config.Height, display.Work.Height / display.Scale);
+        var point = display.ToScreen(
+            Math.Clamp(config.X, 0, display.Work.Width / display.Scale - width),
+            Math.Clamp(config.Y, 0, display.Work.Height / display.Scale - height));
+        int x = (int)Math.Round(point.X), y = (int)Math.Round(point.Y);
+        int w = (int)Math.Round(width * display.Scale), h = (int)Math.Round(height * display.Scale);
+        if (Native.GetWindowRect(_hwnd, out var current) && current.Left == x &&
+            current.Top == y && current.Right == x + w && current.Bottom == y + h)
+            return;
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, 0x0014);
     }
 
     public void MaintainDesktopLayer()
     {
-        if (_desktopOwner == IntPtr.Zero || !Native.IsWindow(_desktopOwner) || !Native.IsWindow(_hwnd))
-            return;
-        var after = Native.GetWindow(_desktopOwner, 3);
-        while (after != IntPtr.Zero)
+        if (_topmost || !Alive || !_window.IsVisible) return;
+        const uint previous = 3;
+        const uint orderOnly = 0x0013 | 0x0200;
+        var host = FindDesktop();
+        if (host == IntPtr.Zero)
         {
-            if (after == _hwnd)
-                return; // Already in the contiguous desktop-widget group.
-            if (Native.GetWindow(after, 4) != _desktopOwner)
-                break;
-            after = Native.GetWindow(after, 3);
+            if (Attached || Status == "等待桌面窗口")
+                Native.SetWindowPos(_hwnd, new IntPtr(1), 0, 0, 0, 0, orderOnly);
+            Attached = false;
+            Status = "等待 Windows 桌面恢复";
+            return;
         }
 
-        if (after == IntPtr.Zero)
-            after = new IntPtr(-2);
-        Native.SetWindowPos(_hwnd, after, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200 | 0x0400);
+        var anchor = Native.GetWindow(host, previous);
+        while (anchor != IntPtr.Zero && WidgetHandles.Contains(anchor))
+        {
+            if (anchor == _hwnd)
+            {
+                Attached = true;
+                Status = "桌面层 · 已固定";
+                return;
+            }
+            anchor = Native.GetWindow(anchor, previous);
+        }
+
+        // Inserting after a topmost anchor would promote this window to the
+        // topmost band. HWND_TOP here means top of the ordinary band instead.
+        if (anchor != IntPtr.Zero && (Native.GetWindowLongPtr(anchor, -20).ToInt64() & 8) != 0)
+            anchor = IntPtr.Zero;
+        Attached = Native.SetWindowPos(_hwnd, anchor, 0, 0, 0, 0, orderOnly);
+        Status = Attached ? "桌面层 · 已固定" : "正在恢复桌面层";
     }
 
     public static Point Cursor()
@@ -316,6 +253,8 @@ public static class Native
     public static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
     [DllImport("user32.dll")]
     public static extern bool UnregisterHotKey(IntPtr window, int id);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]

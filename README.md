@@ -8,30 +8,27 @@
 
 Chronos Widgets 是连接自托管 [Chronos Monitoring](https://github.com/Jimmy-xuzimo/Chronos-Monitoring) 的 Windows 桌面应用。每个组件独立移动、缩放和固定；业务数据从自己的服务器读取，不把课程、设备历史或资讯存成本地数据库。
 
-**首版：Windows 11 x64、简体中文、单服务器、只读详情、Apache 2.0。** 这不是 Windows 系统“小组件”面板的扩展，而是独立托盘应用。无需修改现有采集器，也无需预先安装 .NET 运行时。
+**Windows 11 x64、简体中文、单服务器、只读详情、Apache 2.0。** 这不是 Windows 系统“小组件”面板的扩展，而是独立托盘应用。无需修改现有采集器，也无需预先安装 .NET 运行时。
 
-### 当前版本预览 · v1.2.0
+## v1.3.1 预览
 
-以下图片于 **2026-11-16** 从 v1.2.0 的真实 WPF 控件与自适应布局算法离屏生成，使用虚构演示数据与装饰桌面。右侧是实际安全排布结果的单页网格，全部演示组件同时展示。没有读取生产账户、课程或私人桌面。
+真实 WPF 控件与布局生成，使用虚构数据和合成桌面背景。
 
-**浅色 · 彩色**
+![浅色组件预览](docs/images/widgets-light.png)
 
-![v1.2.0 浅色组件：时钟天气、下一节课、网站证书、云服务器、NAS 与资讯，全部为虚构演示](docs/images/widgets-light.png)
+<details><summary>深色、战术和工业风</summary>
 
-<details>
-<summary>查看深色与工业废土外观</summary>
+![深色组件预览](docs/images/widgets-dark.png)
 
-**深色 · 彩色**
+![明日方舟风格预览](docs/images/widgets-arknights.png)
 
-![v1.2.0 深色组件，全部为虚构数据](docs/images/widgets-dark.png)
-
-**深色 · 工业废土**
-
-![v1.2.0 工业废土组件，小圆角与锈橙强调，全部为虚构数据](docs/images/widgets-industrial.png)
+![工业废土风格预览](docs/images/widgets-industrial.png)
 
 </details>
 
-**v1.2.0：每屏右侧 30%、自动适配 DPI、桌面图标避让、混合网格与缩放。** 屏幕变化不反复修改用户原尺寸；安全空间不足时紧凑缩放或收起，支持布局预览和自定义禁放区域。锁定位置仍会参与屏幕安全适配。详见 [屏幕适配与验证](docs/ADAPTIVE_DESKTOP.md)。
+三台设备在安全区足够时等宽横排。网站、入口、资讯和课程列表支持在组件内滚动。组件随工作区和 DPI 自动排列，推荐布局可撤销。新版管理器、弹窗、右键菜单和桌面卡片使用统一主题。
+
+[下载安装包](https://github.com/Jimmy-xuzimo/Chronos-Widgets/releases/tag/v1.3.1) · [发行说明](docs/RELEASE_NOTES.md) · [屏幕适配](docs/ADAPTIVE_DESKTOP.md)
 
 ## Chronos 系列
 
@@ -66,7 +63,7 @@ Chronos Widgets 是连接自托管 [Chronos Monitoring](https://github.com/Jimmy
 
 - 标题栏拖动，右下角缩放；小、中、大预设为 240×144、320×224、400×320 DIP。
 - 位置锁定、始终置顶和鼠标穿透分别控制。右键或管理器均可设置。
-- 现代 Explorer 使用独立透明窗口的桌面伴随模式，避免透明子窗口挂载成功却不可见；传统桌面层保留挂载和普通浮窗回退，管理器显示实际模式。
+- 桌面伴随模式使用独立透明窗口，避开 Explorer 壁纸窗口；无法安全贴合时通过管理器报告状态。
 - 拖动时吸附屏幕边缘、相邻组件和间距，松手后吸附 12 DIP 网格；按住 Shift 可临时关闭。
 - “组件 → 一键排布”从屏幕右上角开始，向下排满一列，再向左排下一列，按显示器工作区整理，支持撤销，锁定的组件保持原位；必要时缩小未锁定组件，空间不足时保留原布局并提示。
 - 支持单组件删除、十秒撤销、全局隐藏、锁定和恢复操作。

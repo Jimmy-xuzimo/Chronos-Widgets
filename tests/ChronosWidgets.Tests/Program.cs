@@ -192,7 +192,10 @@ public static class Checks
                     var skin = new Skin(theme.Id, dark);
                     Check(Contrast(skin.Ink.Color, skin.Surface.Color) >= 4.5 && Contrast(skin.Muted.Color, skin.Surface.Color) >= 4.5, "contrast " + theme.Id + " " + dark);
                     var brush = (LinearGradientBrush)skin.Card(100);
-                    Check(brush.GradientStops.All(g => g.Color.A == 0) && skin.Ink.Color.A == 255, "transparent background opaque text " + theme.Id + " " + dark);
+                    foreach (var wallpaper in new[] { Colors.White, Colors.Black })
+                        Check(brush.GradientStops.All(g => Contrast(skin.Ink.Color, Skin.Mix(wallpaper, g.Color, g.Color.A / 255d)) >= 4.5
+                            && Contrast(skin.Muted.Color, Skin.Mix(wallpaper, g.Color, g.Color.A / 255d)) >= 4.5)
+                            && skin.Ink.Color.A == 255, "wallpaper readability " + theme.Id + " " + dark);
                 }
 
             await ApiChecks();
@@ -243,6 +246,27 @@ public static class Checks
                     element.Arrange(new Rect(0, 0, size.Item1 - 36, size.Item2 - 76));
                     Check(element.DesiredSize.Width <= size.Item1, "render " + kind + " " + size.Item1);
                 }
+
+            foreach (var (kind, expected) in new[] { (WidgetKind.News, 9), (WidgetKind.Website, 5), (WidgetKind.Entries, 12) })
+            {
+                var list = (ScrollViewer)WidgetRenderer.Build(new() { Kind = kind, Width = 240, Height = 144 }, hub,
+                    new("macaron", true), () => {});
+                list.Measure(new(216, 74));
+                list.Arrange(new Rect(0, 0, 216, 74));
+                list.UpdateLayout();
+                Check(((StackPanel)list.Content).Children.Count == expected, "all rows available for " + kind);
+                Check(list.ScrollableHeight > 0, "scrollable extent for " + kind);
+                var wheel = new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, -120)
+                {
+                    RoutedEvent = UIElement.MouseWheelEvent
+                };
+                ((StackPanel)list.Content).Children[0].RaiseEvent(wheel);
+                list.UpdateLayout();
+                Check(wheel.Handled && list.VerticalOffset > 0, "mouse wheel scrolls " + kind);
+                list.ScrollToBottom();
+                list.UpdateLayout();
+                Check(list.VerticalOffset > 0 && list.VerticalOffset == list.ScrollableHeight, "last row reachable for " + kind);
+            }
 
             hub.Clear();
             Check(hub.Overview.Count == 0 && !hub.Connected, "logout clears business memory");
@@ -436,8 +460,8 @@ public static class Checks
             await Task.Delay(60);
             var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
             var desktop = DesktopAttachment.FindDesktop();
-            var progman = Native.FindWindow("Progman", null);
-            Check(desktop == IntPtr.Zero || desktop != progman || (Native.GetWindowLongPtr(handle, -16).ToInt64() & 0x40000000L) == 0, "modern Explorer never reparents transparent WPF as a child");
+            Check((Native.GetWindowLongPtr(handle, -16).ToInt64() & 0x40000000L) == 0 &&
+                (desktop == IntPtr.Zero || Native.GetWindow(handle, 4) != desktop), "widget remains independent of Explorer ownership");
             Check(Native.IsWindowVisible(handle), "compatibility surface remains a visible native window");
             attachment.Apply(true, true);
             Check(window.Topmost && (Native.GetWindowLongPtr(handle, -20).ToInt64() & 0x20) != 0, "compatibility surface supports topmost and click through");

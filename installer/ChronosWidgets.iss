@@ -1,4 +1,4 @@
-#define AppVersion "1.2.0"
+#define AppVersion "1.3.1"
 [Setup]
 AppId={{52C709D9-2672-4B11-8BE5-59AD854D309A}
 AppName=Chronos Widgets

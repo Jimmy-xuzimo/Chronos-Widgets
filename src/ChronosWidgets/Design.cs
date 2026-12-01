@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
@@ -17,7 +18,9 @@ public static class Themes
 {
     public static readonly Palette[] All =
     {
-        new("macaron", "彩色", DesktopDesign.Gradient(0), DesktopDesign.Gradient(1), DesktopDesign.Color("accent"), "#D5E1F4"),
+        new("macaron", "工作台蓝", DesktopDesign.Palette("workbenchLight", "edge"), DesktopDesign.Palette("workbenchLight", "edge2"), DesktopDesign.Palette("workbenchLight", "accent"), DesktopDesign.Palette("workbenchDark", "accent")),
+        new("graphite", "石墨灰", "#E4E8EF", "#F1F5F9", "#334155", "#CBD5E1"),
+        new("arknights", "明日方舟", DesktopDesign.Palette("arknightsLight", "edge"), DesktopDesign.Palette("arknightsLight", "edge2"), DesktopDesign.Palette("arknightsLight", "accent"), DesktopDesign.Palette("arknightsDark", "accent")),
         new("mint", "薄荷绿", "#C6E9DD", "#D5E7F3", "#246850", "#8EDFC0"),
         new("sky", "天空蓝", "#C8DEF5", "#D8CFF1", "#375FA1", "#A5C7FA"),
         new("lavender", "薰衣紫", "#D9D0EF", "#EEE0EF", "#655192", "#C7B6F1"),
@@ -36,6 +39,7 @@ public sealed class Skin
     public Palette Palette { get; }
     public bool Dark { get; }
     public bool Industrial => Palette.Id == "industrial";
+    public bool Tactical => Palette.Id == "arknights";
 
     public Skin(string id, bool dark)
     {
@@ -43,24 +47,69 @@ public sealed class Skin
         Dark = dark;
     }
 
-    public SolidColorBrush Ink => UI.Brush(Dark ? "#F4F7FC" : DesktopDesign.Color("ink"));
-    public SolidColorBrush Muted => UI.Brush(Dark ? "#C9D3E2" : DesktopDesign.Color("muted"));
+    SolidColorBrush Tone(string role) =>
+        UI.Brush(DesktopDesign.Palette((Tactical ? "arknights" : "workbench") + (Dark ? "Dark" : "Light"), role));
+    public SolidColorBrush Ink => Tone("ink");
+    public SolidColorBrush Muted => Industrial && !Dark ? UI.Brush("#293647") : Tone("muted");
     public SolidColorBrush Accent => UI.Brush(Dark ? Palette.DarkAccent : Palette.Accent);
-    public SolidColorBrush Line => UI.Brush(Dark ? "#354958" : "#DAE1E8");
-    public SolidColorBrush Canvas => UI.Brush(Industrial ? (Dark ? "#191B1B" : "#E6E1D5") : (Dark ? "#131922" : DesktopDesign.Color("canvas")));
-    public SolidColorBrush Surface => UI.Brush(Industrial ? (Dark ? "#242725" : "#F0EDE5") : (Dark ? "#1D2634" : DesktopDesign.Color("surface")));
+    public SolidColorBrush Line => Tone("line");
+    public SolidColorBrush Canvas => Industrial ? UI.Brush(Dark ? "#191B1B" : "#E6E1D5") : Tone("canvas");
+    public SolidColorBrush Surface => Industrial ? UI.Brush(Dark ? "#242725" : "#F0EDE5") : Tone("surface");
+    public SolidColorBrush Good => Tone("good");
+    public SolidColorBrush Warning => Tone("warning");
+    public SolidColorBrush Danger => Tone("danger");
+    public SolidColorBrush Tint => new(Mix(Surface.Color, Accent.Color, Dark ? .18 : .09));
+    public double Radius => Tactical ? 2 : Industrial ? 5 : 16;
+    public double ControlRadius => Tactical ? 2 : Industrial ? 3 : 8;
+    public FontFamily NumericFont => Tactical ? new FontFamily("Cascadia Mono, Consolas") : DesktopDesign.Font;
+    public Skin ForWidget(WidgetKind kind) => Palette.Id != "macaron" ? this : new(kind switch
+    {
+        WidgetKind.News => "lavender",
+        WidgetKind.Website => "mint",
+        WidgetKind.Entries => "ice",
+        WidgetKind.NextClass or WidgetKind.Today => "peach",
+        WidgetKind.Alerts => "rose",
+        _ => "macaron"
+    }, Dark);
+    public Brush Backdrop => Tactical ? TacticalGrid(opaque: true) : new LinearGradientBrush(
+        Mix(Canvas.Color, UI.Color(Palette.G1), Dark ? .07 : .45), Canvas.Color, 115);
+
+    public Brush TacticalGrid(bool opaque = false)
+    {
+        var bounds = new Rect(0, 0, 22, 22);
+        var pattern = new DrawingGroup();
+        using (var drawing = pattern.Open())
+        {
+            drawing.DrawRectangle(opaque ? Canvas : Brushes.Transparent, null, bounds);
+            var pen = new Pen(UI.Brush(Dark ? "#11A6BCDF" : "#181E293B"), 1);
+            drawing.DrawLine(pen, new Point(0, .5), new Point(22, .5));
+            drawing.DrawLine(pen, new Point(.5, 0), new Point(.5, 22));
+        }
+        var brush = new DrawingBrush(pattern)
+        {
+            Viewbox = bounds, ViewboxUnits = BrushMappingMode.Absolute,
+            Viewport = bounds, ViewportUnits = BrushMappingMode.Absolute,
+            TileMode = TileMode.Tile
+        };
+        brush.Freeze();
+        return brush;
+    }
 
     public Brush Card(double transparency)
     {
-        double alpha = 1 - Math.Clamp(transparency, 0, 100) / 100;
-        var a = Surface.Color;
-        var b = UI.Color(Palette.G1);
-        var c = Mix(a, b, Dark ? 0.16 : 0.45);
-        var d = Mix(a, UI.Color(Palette.G2), Dark ? 0.10 : 0.26);
-        a.A = (byte)(255 * alpha);
-        c.A = a.A;
-        d.A = a.A;
-        return new LinearGradientBrush(new GradientStopCollection { new(c, 0), new(a, .48), new(d, 1) }, new Point(0, 0), new Point(1, 1));
+        // A stable reading surface over both black and white wallpapers.
+        double alpha = 1 - .20 * Math.Sqrt(Math.Clamp(transparency, 0, 100) / 100);
+        var baseColor = Surface.Color;
+        var highlight = Mix(baseColor, UI.Color(Palette.G1), Dark ? .10 : .36);
+        var lowerEdge = Mix(baseColor, UI.Color(Palette.G2), Dark ? .07 : .30);
+        baseColor.A = (byte)(255 * alpha);
+        highlight.A = baseColor.A;
+        lowerEdge.A = baseColor.A;
+        var brush = new LinearGradientBrush(
+            new GradientStopCollection { new(highlight, 0), new(baseColor, .45), new(lowerEdge, 1) },
+            new Point(0, 0), new Point(1, 1));
+        brush.Freeze();
+        return brush;
     }
 
     public static Color Mix(Color a, Color b, double t) => System.Windows.Media.Color.FromArgb((byte)(a.A + (b.A - a.A) * t), (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
@@ -88,7 +137,7 @@ public static class UI
         Background = s.Surface,
         BorderBrush = s.Line,
         BorderThickness = new(1),
-        CornerRadius = new(s.Industrial ? 4 : 16),
+        CornerRadius = new(s.Radius),
         Padding = new(padding),
         Margin = new(0, 0, 0, 12)
     };
@@ -108,23 +157,116 @@ public static class UI
             Cursor = System.Windows.Input.Cursors.Hand
         };
         var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(s.Industrial ? 4 : DesktopDesign.Number("controlRadius")));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(s.ControlRadius));
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
         border.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
         border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-        presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
+        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, new TemplateBindingExtension(Control.VerticalContentAlignmentProperty));
         border.AppendChild(presenter);
         b.Template = new ControlTemplate(typeof(Button))
         {
             VisualTree = border
         };
+        b.HorizontalContentAlignment = HorizontalAlignment.Center;
+        b.VerticalContentAlignment = VerticalAlignment.Center;
+        b.FontWeight = FontWeights.SemiBold;
         b.Click += (_, _) => action();
         b.MouseEnter += (_, _) => Fade(b, .83, 140);
         b.MouseLeave += (_, _) => Fade(b, 1, 140);
         return b;
+    }
+
+    public static ScrollViewer Scroll(UIElement child, Skin skin)
+    {
+        var scroll = new ScrollViewer
+        {
+            Content = child,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            PanningMode = PanningMode.VerticalOnly
+        };
+        scroll.Resources[typeof(ScrollBar)] = ScrollBarStyle(skin);
+        return scroll;
+    }
+
+    static Style ScrollBarStyle(Skin skin)
+    {
+        // Keep native Track/Thumb drag behavior; only replace the chrome.
+        var template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+            <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="{x:Type ScrollBar}">
+                <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
+                    <Track.DecreaseRepeatButton>
+                        <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" />
+                    </Track.DecreaseRepeatButton>
+                    <Track.Thumb>
+                        <Thumb Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ScrollBar}}">
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="{x:Type Thumb}">
+                                    <Border CornerRadius="3" Margin="2,0,1,0" Background="{TemplateBinding Foreground}" />
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                    </Track.Thumb>
+                    <Track.IncreaseRepeatButton>
+                        <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" />
+                    </Track.IncreaseRepeatButton>
+                </Track>
+            </ControlTemplate>
+            """);
+        var style = new Style(typeof(ScrollBar));
+        style.Setters.Add(new Setter(FrameworkElement.WidthProperty, 8d));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, new SolidColorBrush(Skin.Mix(skin.Surface.Color, skin.Muted.Color, .48))));
+        style.Setters.Add(new Setter(Control.TemplateProperty, template));
+        return style;
+    }
+
+    public static Button ListRow(string title, string subtitle, string icon, Skin skin, Action action,
+        string? badge, Brush? badgeBrush, string? badgeTip)
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(27) });
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var symbol = new Border { Background = skin.Tint, CornerRadius = new(6), Width = 22, Height = 22,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Child = Icon(icon, skin, 13) };
+        row.Children.Add(symbol);
+        var copy = new StackPanel { Margin = new(0, 0, 6, 0) };
+        var name = Text(title, skin, 13, true);
+        name.TextWrapping = TextWrapping.NoWrap;
+        copy.Children.Add(name);
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            var meta = Text(subtitle, skin, 11, false, true);
+            meta.TextWrapping = TextWrapping.NoWrap;
+            copy.Children.Add(meta);
+        }
+        Grid.SetColumn(copy, 1);
+        row.Children.Add(copy);
+        var trailing = Text(badge ?? "›", skin, badge == null ? 16 : 11, true);
+        trailing.Foreground = badgeBrush ?? skin.Muted;
+        trailing.VerticalAlignment = VerticalAlignment.Center;
+        trailing.ToolTip = badgeTip;
+        Grid.SetColumn(trailing, 2);
+        row.Children.Add(trailing);
+
+        var button = Button("", skin, action);
+        button.Content = row;
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.MinHeight = 37;
+        button.Padding = new(4, 2, 5, 2);
+        button.Margin = new(0, 0, 4, 2);
+        button.BorderThickness = new(0);
+        button.Background = Brushes.Transparent;
+        button.MouseEnter += (_, _) => button.Background = skin.Tint;
+        button.MouseLeave += (_, _) => button.Background = Brushes.Transparent;
+        button.ToolTip = string.Join("\n", new[] { title, subtitle, badge }.Where(x => !string.IsNullOrEmpty(x)));
+        System.Windows.Automation.AutomationProperties.SetName(button, title);
+        return button;
     }
 
     public static CheckBox Check(string text, bool value, Skin s, Action<bool> changed)
@@ -147,6 +289,8 @@ public static class UI
 
     public static void StyleWindow(Window window)
     {
+        window.FontFamily = DesktopDesign.Font;
+        window.UseLayoutRounding = true;
         window.Icon = BitmapFrame.Create(new Uri("pack://application:,,,/ChronosWidgets;component/Assets/app.ico"));
         window.Loaded += (_, _) =>
         {
@@ -210,7 +354,7 @@ public static class UI
         _ => "backup"
     };
     static readonly Dictionary<string, Geometry> GeometryCache = new();
-    public static UIElement Icon(string id, Skin s, double size = 22)
+    public static FrameworkElement Icon(string id, Skin s, double size = 22)
     {
         if (!GeometryCache.TryGetValue(id, out var geometry))
         {

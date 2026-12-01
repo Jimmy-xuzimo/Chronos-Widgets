@@ -40,6 +40,9 @@ public static class AdaptiveLayout
         double margin=6*display.Scale,gap=6*display.Scale;
         var inner=budget;inner.Inflate(-margin,-margin);
         if(inner.Width<=0||inner.Height<=0)return Empty("工作区不足 · 安全收起");
+        var dashboard = ArrangeDashboard(display, items, inner, gap, settings.ContentScale, obstacles);
+        if (dashboard != null)
+            return new(display, budget, Rect.Empty, 1, dashboard, obstacles, "整齐分行 · 设备并排 · 右侧 30%");
         for(int density=0;density<=3;density++)
         {
             double minimumWidth=(density==0?160:density==1?120:density==2?80:32)*display.Scale*(density<2?settings.ContentScale:1);
@@ -53,7 +56,7 @@ public static class AdaptiveLayout
                 var occupied=new List<Rect>(obstacles);var placements=new List<AdaptivePlacement>();
                 foreach(var item in items)
                 {
-                    bool wide=item.Kind is WidgetKind.NextClass or WidgetKind.Today or WidgetKind.Projects or WidgetKind.News or WidgetKind.Entries;
+                    bool wide=item.Kind==WidgetKind.NextClass || WidgetRenderer.IsList(item.Kind) && !(item.Kind==WidgetKind.Website && item.Binding!="");
                     int span=density>=2?1:Math.Min(columns,wide?2:1);
                     if(density==0&&item.Width>=600)span=Math.Min(columns,3);
                     int tall=density==0&&item.Height>=300?2:1;
@@ -75,5 +78,67 @@ public static class AdaptiveLayout
             }
         }
         return Empty("图标或避让区占满空间 · 安全收起，可编辑避让区域");
+    }
+
+    static List<AdaptivePlacement>? ArrangeDashboard(Display display, List<WidgetConfig> widgets,
+        Rect area, double gap, double contentScale, IReadOnlyList<Rect> obstacles)
+    {
+        var devices = widgets.Where(w => w.Kind == WidgetKind.Device).ToArray();
+        if (devices.Length != 3 || widgets.Count > 12 || (area.Width - 2 * gap) / display.Scale < 300)
+            return null;
+
+        var top = widgets.Where(w => w.Kind is WidgetKind.ClockWeather or WidgetKind.NextClass).ToList();
+        var reading = widgets.Where(w => !devices.Contains(w) && !top.Contains(w))
+            .OrderBy(w => w.Kind switch
+            {
+                WidgetKind.Website => 0,
+                WidgetKind.Entries => 1,
+                WidgetKind.News => 2,
+                WidgetKind.Alerts => 3,
+                _ => 4
+            }).ToArray();
+        var rows = new List<(WidgetConfig[] Items, double Height, int[]? Units)>();
+        foreach (var pair in top.OrderBy(w => w.Kind == WidgetKind.ClockWeather ? 0 : 1).Chunk(2))
+            rows.Add((pair, 126, pair.Length == 2 ? new[] { 2, 3 } : null));
+        rows.Add((devices, 118, null));
+        foreach (var pair in reading.Chunk(2))
+        {
+            double height = pair.Any(w => w.Height >= 300) ? 216 : 164;
+            bool weightNews = pair.Length == 2 && pair[0].Kind == WidgetKind.News && pair[1].Kind == WidgetKind.Alerts;
+            rows.Add((pair, height, weightNews ? new[] { 2, 1 } : null));
+        }
+
+        var placements = new List<AdaptivePlacement>();
+        double y = area.Top;
+        foreach (var row in rows)
+        {
+            double available = area.Width - (row.Items.Length - 1) * gap;
+            double height = row.Height * display.Scale * Math.Max(.86, contentScale);
+            var strip = new Rect(area.Left, y, area.Width, height);
+            while (true)
+            {
+                if (strip.Bottom > area.Bottom) return null;
+                var clearance = strip;
+                clearance.Inflate(gap / 2, gap / 2);
+                var blocker = obstacles.FirstOrDefault(r => r.IntersectsWith(clearance), Rect.Empty);
+                if (blocker.IsEmpty) break;
+                strip.Y = blocker.Bottom + gap;
+            }
+
+            double x = strip.Left;
+            for (int i = 0; i < row.Items.Length; i++)
+            {
+                double width = row.Units == null
+                    ? available / row.Items.Length
+                    : available * row.Units[i] / row.Units.Sum();
+                var widget = row.Items[i];
+                var pixels = new Rect(x, strip.Top, width, height);
+                int density = width / display.Scale < 145 || height / display.Scale < 110 ? 1 : 0;
+                placements.Add(new(widget.Id, display.Id, 0, pixels, density > 0, density));
+                x += width + gap;
+            }
+            y = strip.Bottom + gap;
+        }
+        return placements;
     }
 }

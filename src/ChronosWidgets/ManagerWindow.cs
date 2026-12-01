@@ -13,9 +13,12 @@ using Microsoft.Win32;
 namespace ChronosWidgets;
 public sealed class ManagerWindow : Window
 {
+    static Version CurrentVersion => typeof(App).Assembly.GetName().Version ?? new(1, 3, 1);
     readonly App _app;
     readonly Grid _shell = new();
     readonly StackPanel _nav = new();
+    readonly Border _rail = new();
+    readonly ScrollViewer _pageScroll = new();
     readonly StackPanel _page = new();
     readonly TextBlock _status = new();
     readonly TextBlock _notice = new();
@@ -36,8 +39,11 @@ public sealed class ManagerWindow : Window
         _shell.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         Content = _shell;
         UI.StyleWindow(this);
-        _nav.Margin = new(18, 22, 12, 18);
-        _shell.Children.Add(_nav);
+        _rail.Margin = new(14, 14, 0, 14);
+        _rail.Padding = new(12, 14, 12, 12);
+        _rail.BorderThickness = new(1);
+        _rail.Child = UI.Scroll(_nav, _app.Skin);
+        _shell.Children.Add(_rail);
         var right = new DockPanel
         {
             Margin = new(20, 20, 24, 16)
@@ -56,7 +62,10 @@ public sealed class ManagerWindow : Window
         footer.Children.Add(_status);
         DockPanel.SetDock(footer, Dock.Bottom);
         right.Children.Add(footer);
-        right.Children.Add(new ScrollViewer { Content = _page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new(0, 0, 10, 0) });
+        _pageScroll.Content = _page;
+        _pageScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        _pageScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        right.Children.Add(_pageScroll);
         _app.ConfigurationChanged += () =>
         {
             if (_section == "组件")
@@ -111,7 +120,7 @@ public sealed class ManagerWindow : Window
 
     public void ApplyTheme()
     {
-        Background = _app.Skin.Canvas;
+        Background = _app.Skin.Backdrop;
         Render();
         UI.UpdateTitleBar(this, _app.Settings.Dark);
     }
@@ -119,14 +128,17 @@ public sealed class ManagerWindow : Window
     void Render()
     {
         var s = _app.Skin;
-        Background = s.Canvas;
+        Background = s.Backdrop;
+        _rail.Background = s.Surface;
+        _rail.BorderBrush = s.Line;
+        _rail.CornerRadius = new(s.Radius);
         _nav.Children.Clear();
         var logo = new StackPanel
         {
             Margin = new(2, 0, 0, 26)
         };
-        logo.Children.Add(UI.Icon("widgets", s, 38));
-        logo.Children.Add(UI.Text("CHRONOS", s, 20, true));
+        logo.Children.Add(new Border { Child = UI.Icon("widgets", s, 23), Background = s.Tint, CornerRadius = new(s.ControlRadius), Width = 44, Height = 44, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 10) });
+        logo.Children.Add(UI.Text("Chronos", s, 23, true));
         logo.Children.Add(UI.Caption("桌面工作空间", s));
         _nav.Children.Add(logo);
         foreach (var title in new[]
@@ -143,16 +155,17 @@ public sealed class ManagerWindow : Window
             var button = UI.Button(name, s, () =>
             {
                 _section = name;
+                _pageScroll.ScrollToTop();
                 Render();
             }, name == _section);
             button.HorizontalContentAlignment = HorizontalAlignment.Left;
-            button.Margin = new(0, 0, 0, 8);
+            button.Margin = new(0, 0, 0, 7);
             _nav.Children.Add(button);
         }
 
         _nav.Children.Add(UI.Caption("托盘持续运行\n关闭此窗口不会退出", s));
         _page.Children.Clear();
-        var heading = UI.Text(_section == "组件" ? "桌面组件" : _section, s, 23, true);
+        var heading = UI.Text(_section == "组件" ? "桌面组件" : _section, s, 30, true);
         heading.Margin = new(0, 0, 0, 8);
         _page.Children.Add(heading);
         switch (_section)
@@ -176,7 +189,7 @@ public sealed class ManagerWindow : Window
 
     void Widgets(Skin s)
     {
-        _page.Children.Add(UI.Text("右侧 30% · 自动适配 DPI · 图标避让 · 自动缩放 · 单页网格", s, 13, false, true));
+        _page.Children.Add(UI.Caption("固定在桌面，可滚动浏览列表。", s));
         var commands = new WrapPanel
         {
             Margin = new(0, 18, 0, 12)
@@ -189,7 +202,7 @@ public sealed class ManagerWindow : Window
         var undoLayout = UI.Button("撤销排布", s, _app.UndoArrangement);
         undoLayout.IsEnabled = _app.CanUndoArrangement;
         commands.Children.Add(undoLayout);
-        commands.Children.Add(UI.Button("推荐布局", s, _app.Recommended));
+        commands.Children.Add(UI.Button("重置为推荐布局", s, _app.Recommended));
         commands.Children.Add(UI.Button("显示／隐藏", s, _app.ToggleVisibility));
         commands.Children.Add(UI.Button("锁定全部", s, _app.LockAll));
         commands.Children.Add(UI.Button("恢复操作", s, _app.UnlockAll));
@@ -218,7 +231,12 @@ public sealed class ManagerWindow : Window
             info.Children.Add(UI.Caption(status, s));
             if (_app.Windows.TryGetValue(w.Id, out var window))
                 info.Children.Add(UI.Caption(window.DesktopStatus, s));
-            grid.Children.Add(info);
+            var item = new DockPanel();
+            var icon = new Border { Width = 34, Height = 34, CornerRadius = new(s.ControlRadius), Background = s.Tint, Child = UI.Icon(UI.IconFor(w.Kind), s, 17), Margin = new(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+            DockPanel.SetDock(icon, Dock.Left);
+            item.Children.Add(icon);
+            item.Children.Add(info);
+            grid.Children.Add(item);
             var actions = new WrapPanel
             {
                 VerticalAlignment = VerticalAlignment.Center
@@ -270,7 +288,7 @@ public sealed class ManagerWindow : Window
 
     void Appearance(Skin s)
     {
-        _page.Children.Add(UI.Text("十套配色与深浅外观。透明度只影响背景，文字保持清晰。", s, 13, false, true));
+        _page.Children.Add(UI.Text("配色同时应用于桌面组件与管理器。", s, 13, false, true));
         var modes = new WrapPanel
         {
             Margin = new(0, 12, 0, 8)
@@ -328,7 +346,7 @@ public sealed class ManagerWindow : Window
         }
 
         _page.Children.Add(themes);
-        UI.Section(_page, "全局背景透明度", s);
+        UI.Section(_page, "背景透光强度", s);
         var label = UI.Text(((int)_app.Settings.Transparency) + "%", s, 20, true);
         _page.Children.Add(label);
         var slider = new Slider
@@ -463,7 +481,7 @@ public sealed class ManagerWindow : Window
 
     void About(Skin s)
     {
-        _page.Children.Add(UI.Text("Chronos Widgets 1.1.1", s, 20, true));
+        _page.Children.Add(UI.Text("Chronos Widgets " + CurrentVersion.ToString(3), s, 20, true));
         _page.Children.Add(UI.Text("把课表、设备与日常信息放在桌面。Windows 11 x64 · Apache 2.0。", s, 13, false, true));
         UI.Section(_page, "使用与维护", s);
         _page.Children.Add(UI.Text("桌面程序读取现有 API，电脑与 NAS 的上报仍由原有采集器完成。账号、订阅、服务和资讯源在工作台网页维护。", s, 13));
@@ -478,7 +496,7 @@ public sealed class ManagerWindow : Window
         UI.Pair(_page, "布局目录", _app.Store.DirectoryPath, s);
         UI.Pair(_page, "显示器", Display.All().Count.ToString(), s);
         UI.Pair(_page, "快捷键", _app.HotkeyStatus, s);
-        _page.Children.Add(UI.Caption("若桌面挂载不可用，组件会回退为普通浮窗；管理器会显示每个组件的实际层级。", s));
+        _page.Children.Add(UI.Caption("桌面层状态可在组件列表查看。资源管理器恢复后会自动重新定位。", s));
     }
 
     async Task CheckUpdates()
@@ -492,7 +510,7 @@ public sealed class ManagerWindow : Window
             client.DefaultRequestHeaders.Add("User-Agent", "ChronosWidgets/1.0");
             var json = JsonNode.Parse(await client.GetStringAsync("https://api.github.com/repos/Jimmy-xuzimo/Chronos-Widgets/releases/latest")) as JsonObject;
             string tag = json.S("tag_name");
-            if (Version.TryParse(tag.TrimStart('v'), out var version) && version > new Version(1, 1, 1))
+            if (Version.TryParse(tag.TrimStart('v'), out var version) && new Version(version.Major, version.Minor, Math.Max(0, version.Build), 0) > CurrentVersion)
             {
                 if (MessageBox.Show("发现 " + tag + "，打开官方下载页？", "Chronos Widgets", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                     UI.Open(json.S("html_url"));

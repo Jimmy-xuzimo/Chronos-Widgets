@@ -24,6 +24,27 @@ public static class WidgetRenderer
         return button;
     }
     public static string Title(WidgetConfig w, DataHub hub) => w.Title != "" ? w.Title : w.Kind == WidgetKind.Device ? hub.Overview.Rows("nodes").FirstOrDefault(n => n.S("id") == w.Binding)?.S("name") ?? "设备监控" : w.Kind == WidgetKind.Website && w.Binding != "" ? hub.Overview.Obj("services").Rows("items").FirstOrDefault(n => n.S("id") == w.Binding)?.S("name") ?? "网站与证书" : WidgetConfig.Name(w.Kind);
+    public static bool IsList(WidgetKind kind) => kind is WidgetKind.Today or WidgetKind.Website
+        or WidgetKind.Projects or WidgetKind.News or WidgetKind.Entries or WidgetKind.Alerts;
+
+    static System.Collections.Generic.IEnumerable<JsonObject> EntryRows(WidgetConfig w, JsonObject overview) =>
+        overview.Rows("entries")
+            .Where(e => w.Binding == "" || (w.Binding == "pinned" ? e.B("pinned") : e.S("group") == w.Binding))
+            .OrderByDescending(e => e.B("pinned"));
+
+    public static string Counter(WidgetConfig w, DataHub hub)
+    {
+        var overview = hub.Overview;
+        return w.Kind switch
+        {
+            WidgetKind.News => Count(overview.Obj("news").Obj("data").Rows("items").Count(n => w.Binding == "" || n.S("category") == w.Binding)),
+            WidgetKind.Website when w.Binding == "" => Count(overview.Obj("services").Rows("items").Count),
+            WidgetKind.Entries => Count(EntryRows(w, overview).Count()),
+            _ => ""
+        };
+        static string Count(int size) => size > 0 ? size.ToString() : "";
+    }
+
     public static FrameworkElement Build(WidgetConfig w, DataHub hub, Skin s, Action details)
     {
         var root = new StackPanel
@@ -31,7 +52,14 @@ public static class WidgetRenderer
             ClipToBounds = true
         };
         bool small = w.Height < 230 || w.Width < 260;
-        int count = w.Height >= 290 ? 4 : small ? 1 : 2;
+        bool list = IsList(w.Kind);
+        Action Link(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+            uri.Scheme is "https" or "http" && uri.UserInfo == "" ? () => UI.Open(url) : details;
+        void AddRow(string title, string subtitle, string icon, Action action,
+            string? badge = null, Brush? badgeBrush = null, string? badgeTip = null)
+        {
+            root.Children.Add(UI.ListRow(title, subtitle, icon, s, action, badge, badgeBrush, badgeTip));
+        }
         void Text(string t, double size = 13, bool bold = false, bool muted = false, int lines = 2)
         {
             var x = UI.Text(t, s, Math.Max(12,size), bold, muted);
@@ -39,32 +67,6 @@ public static class WidgetRenderer
             x.Margin = new(0, 0, 0, 4);
             x.ToolTip = t;
             root.Children.Add(x);
-        }
-
-        void Line(string title, string sub, string? url = null)
-        {
-            var p = new StackPanel();
-            var text = UI.Text(title, s, 13, true);
-            text.MaxHeight = 38;
-            text.ToolTip = title;
-            p.Children.Add(text);
-            if (sub != "")
-                p.Children.Add(UI.Caption(sub, s));
-            p.Margin = new(0, 3, 0, 7);
-            if (url == null)
-                root.Children.Add(p);
-            else
-            {
-                var b = UI.Button("", s, () => UI.Open(url));
-                b.Content = p;
-                b.Background = Brushes.Transparent;
-                b.BorderThickness = new(0);
-                b.Padding = new(0);
-                b.MinHeight = 0;
-                b.Margin = new(0);
-                b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                root.Children.Add(b);
-            }
         }
 
         if (!hub.Connected)
@@ -104,13 +106,16 @@ public static class WidgetRenderer
         {
             case WidgetKind.NextClass:
             {
-                var countdown = UI.Caption("", s);
-                var title = UI.Text("", s, small ? 16 : 21, true);
+                var countdown = UI.Text("", s, 10, true);
+                var title = UI.Text("", s, small ? 14 : 17, true);
                 title.MaxHeight = small ? 25 : 62;
-                var time = UI.Text("", s, 12);
-                var room = UI.Text("", s, 12, false, true);
-                if (!small)
-                    root.Children.Add(countdown);
+                var time = UI.Text("", s, 11);
+                var room = UI.Text("", s, 11, false, true);
+                time.LineHeight = room.LineHeight = 14;
+                room.TextWrapping = TextWrapping.NoWrap;
+                countdown.Foreground = s.Accent;
+                countdown.FontWeight = FontWeights.SemiBold;
+                root.Children.Add(countdown);
                 root.Children.Add(title);
                 root.Children.Add(time);
                 root.Children.Add(room);
@@ -150,10 +155,9 @@ public static class WidgetRenderer
                 var today = cal.Rows("events").Where(e => e.S("date") == Json.Now.ToString("yyyy-MM-dd")).OrderBy(e => e.S("start")).ToList();
                 if (today.Count == 0)
                     Text(cal.Rows("sources").Any(x => x.S("status") != "ok") ? "同步异常，暂不能确认今日安排" : "今日无课 · 查看下一门课", 14, true);
-                foreach (var c in today.Take(count))
-                    Line((c.B("untimed") ? "待定" : c.B("all_day") ? "全天" : c.Clock("start")) + "  " + c.S("title"), small ? "" : (c.B("untimed") || c.B("all_day") ? "" : c.Time("end") <= Json.Now ? "已结束 · " : c.Time("start") <= Json.Now ? "上课中 · " : "待开始 · ") + c.S("location", "地点待定"));
-                if (today.Count > count)
-                    Text("另有 " + (today.Count - count) + " 项 · 点击查看", 11, false, true);
+                foreach (var c in today)
+                    AddRow(c.S("title"), c.S("location", "地点待定"), "calendar", details,
+                        c.B("untimed") ? "待定" : c.B("all_day") ? "全天" : c.Clock("start"), s.Accent);
                 break;
             }
 
@@ -179,9 +183,24 @@ public static class WidgetRenderer
                 for (int i = 0; i < 3; i++)
                 {
                     var p = new StackPanel();
-                    p.Children.Add(UI.Caption(metrics[i].Item1, s));
+                    p.Children.Add(UI.Text(metrics[i].Item1, s, 10, false, true));
                     string metric = w.Width < 230 && node[metrics[i].Item2] != null ? node.N(metrics[i].Item2).ToString("0", System.Globalization.CultureInfo.InvariantCulture)+"%" : node.Percent(metrics[i].Item2);
-                    p.Children.Add(UI.Text(metric, s, w.Width < 160 ? 12 : w.Width < 230 ? 16 : small ? 18 : 24, true));
+                    var value = UI.Text(metric, s, w.Width < 140 ? 12 : 16, true);
+                    value.FontFamily = s.NumericFont;
+                    value.TextWrapping = TextWrapping.NoWrap;
+                    value.LineHeight = value.FontSize * 1.2;
+                    p.Children.Add(value);
+                    if (w.Width >= 145 && w.Height >= 102)
+                    {
+                        double fraction = Math.Clamp(node.N(metrics[i].Item2), 0, 100) / 100;
+                        var track = new Grid { Height = 3, Margin = new(0, 2, 7, 3) };
+                        track.ColumnDefinitions.Add(new() { Width = new GridLength(fraction, GridUnitType.Star) });
+                        track.ColumnDefinitions.Add(new() { Width = new GridLength(1 - fraction, GridUnitType.Star) });
+                        track.Children.Add(new Border { Background = s.Tint, CornerRadius = new(2) });
+                        Grid.SetColumnSpan(track.Children[0], 2);
+                        track.Children.Add(new Border { Background = s.Accent, CornerRadius = new(2) });
+                        p.Children.Add(track);
+                    }
                     Grid.SetColumn(p, i);
                     row.Children.Add(p);
                 }
@@ -202,28 +221,22 @@ public static class WidgetRenderer
 
             case WidgetKind.Website:
             {
-                var all = overview.Obj("services").Rows("items");
-                var rows = w.Binding == "" ? all : all.Where(n => n.S("id") == w.Binding).ToList();
-                if (rows.Count == 0)
-                {
-                    Text(w.Binding == "" ? "尚未配置监测网站" : "网站已删除或不可用", 14, true);
-                    break;
-                }
-
-                if (w.Binding == "")
-                    Text(all.Count(x => x.Obj("data").S("status") == "up") + " / " + all.Count + " 正常 · 服务器探测", 11, false, true);
-                foreach (var site in rows.OrderBy(x => x.Obj("data").N("cert_expires", double.MaxValue)).Take(w.Binding == "" ? (small ? 1 : w.Height >= 290 ? 3 : 2) : 1))
-                {
-                    var d = site.Obj("data");
-                    double ts = d.N("cert_expires");
-                    var cert = ts <= 0 ? "证书待检查" : ts < DateTimeOffset.UtcNow.ToUnixTimeSeconds() ? "证书已过期" : "证书剩余 " + Math.Floor((ts - DateTimeOffset.UtcNow.ToUnixTimeSeconds()) / 86400) + " 天";
-                    Line(site.S("name"), small ? cert : Json.State(d.S("status")) + " · HTTP " + d.S("code", "—") + " · " + d.S("ms", "—") + " ms");
-                    if (!small)
-                        Text(cert, 14, true, ts > 0 && ts - DateTimeOffset.UtcNow.ToUnixTimeSeconds() > 30 * 86400);
-                    if (site.S("status") != "ok")
-                        Text("探测数据待更新 · 显示缓存", 10, false, true);
-                }
-
+                var sites = overview.Obj("services").Rows("items")
+                    .Where(site => w.Binding == "" || site.S("id") == w.Binding)
+                    .OrderBy(site => site.Obj("data").N("cert_expires", double.MaxValue)).ToList();
+                if (sites.Count == 0)
+                    Text(w.Binding == "" ? "尚未配置监测网站" : "网站已删除或不可用", 13, true);
+                else
+                    foreach (var site in sites)
+                    {
+                        var data = site.Obj("data");
+                        var expires = data.N("cert_expires");
+                        var days = Math.Floor((expires - DateTimeOffset.UtcNow.ToUnixTimeSeconds()) / 86400);
+                        string certificate = expires <= 0 ? "待检查" : days < 0 ? "已过期" : $"{days:0} 天";
+                        var tone = expires <= 0 ? s.Muted : days < 0 ? s.Danger : days <= 30 ? s.Warning : s.Good;
+                        AddRow(site.S("name"), Json.State(data.S("status")) + " · " + data.S("ms", "—") + " ms",
+                            "network", details, certificate, tone, "证书剩余时间");
+                    }
                 break;
             }
 
@@ -231,20 +244,15 @@ public static class WidgetRenderer
             {
                 var source = overview.Obj("github");
                 var data = source.Obj("data");
-                var prs = data.Rows("prs").Where(p => w.Binding == "" || p.S("repo") == w.Binding).Where(p => w.Filter == "open" ? p.S("state") == "open" : w.Filter == "attention" ? Json.Attention(p) : true).ToList();
-                foreach (var p in prs.Take(count))
-                    Line(p.S("title"), small ? Json.State(p.S("state")) : p.S("repo") + " · " + Json.State(p.S("state")) + (p.S("ci") == "failure" ? " · CI 异常" : ""));
-                if (prs.Count == 0)
-                {
-                    if (w.Filter != "")
-                        Text("没有匹配的项目进展", 14, true);
-                    else
-                        foreach (var p in data.Rows("repos").Where(p => w.Binding == "" || p.S("full_name") == w.Binding).Take(count))
-                            Line(p.S("name"), p.S("language") + " · ★ " + p.N("stargazers_count"));
-                }
-
-                if (data.Count == 0)
-                    Text(source.S("status") == "ok" ? "尚未配置 GitHub" : "GitHub 等待同步", 12, false, true);
+                var prs = data.Rows("prs").Where(p => w.Binding == "" || p.S("repo") == w.Binding)
+                    .Where(p => w.Filter == "open" ? p.S("state") == "open" : w.Filter == "attention" ? Json.Attention(p) : true).ToList();
+                foreach (var pr in prs)
+                    AddRow(pr.S("title"), pr.S("repo") + " · " + Json.State(pr.S("state")), "github", Link(pr.S("url")));
+                if (prs.Count == 0 && w.Filter == "")
+                    foreach (var repo in data.Rows("repos").Where(r => w.Binding == "" || r.S("full_name") == w.Binding))
+                        AddRow(repo.S("name"), repo.S("language") + " · ★ " + repo.N("stargazers_count"), "github", Link(repo.S("html_url")));
+                if (root.Children.Count == 0)
+                    Text(source.S("status") == "ok" ? "没有匹配的项目进展" : "GitHub 等待同步", 13, true);
                 break;
             }
 
@@ -252,57 +260,28 @@ public static class WidgetRenderer
             {
                 var source = overview.Obj("news");
                 var data = source.Obj("data");
-                if (!small)
-                    Text(data.S("date", "等待同步"), 11, false, true);
-                var rows = data.Rows("items").Where(n => w.Binding == "" || n.S("category") == w.Binding).ToList();
-                foreach (var n in rows.Take(count))
-                    Line(n.S("title"), small ? "" : n.S("category") + " · " + n.S("source"));
-                if (rows.Count == 0)
-                    Text(source.S("status") == "ok" ? "当前分类暂无资讯" : "资讯同步尚未完成", 13, false, true);
+                var rows = data.Rows("items").Where(n => w.Binding == "" || n.S("category") == w.Binding);
+                foreach (var n in rows)
+                    AddRow(n.S("title"), n.S("category") + " · " + n.S("source"), "news", Link(n.S("url")));
+                if (root.Children.Count == 0)
+                    Text(source.S("status") == "ok" ? "当前分类暂无资讯" : "资讯同步尚未完成", 13, true);
                 break;
             }
 
             case WidgetKind.Entries:
             {
-                var entries = overview.Rows("entries");
-                var rows = w.Binding == "pinned" ? entries.Where(e => e.B("pinned")).ToList() : w.Binding != "" ? entries.Where(e => e.S("group") == w.Binding).ToList() : entries.Any(e => e.B("pinned")) ? entries.Where(e => e.B("pinned")).ToList() : entries;
-                var grid = new System.Windows.Controls.Primitives.UniformGrid
-                {
-                    Columns = w.Width >= 380 ? 4 : 3
-                };
-                int limit = small ? 3 : w.Height >= 290 ? 12 : 6;
-                foreach (var e in rows.Take(limit))
-                {
-                    var p = new StackPanel
-                    {
-                        HorizontalAlignment = HorizontalAlignment.Center
-                    };
-                    p.Children.Add(UI.Icon(e.S("icon_id", "console"), s, small ? 20 : 24));
-                    var label = UI.Text(e.S("name"), s, 11);
-                    label.MaxWidth = 90;
-                    label.MaxHeight = 18;
-                    label.TextAlignment = TextAlignment.Center;
-                    p.Children.Add(label);
-                    var b = UI.Button("", s, () => UI.Open(e.S("url")));
-                    b.Content = p;
-                    b.ToolTip = e.S("name");
-                    b.Background = Brushes.Transparent;
-                    b.BorderThickness = new(0);
-                    b.Padding = new(2, 4, 2, 4);
-                    b.Margin = new(1);
-                    grid.Children.Add(b);
-                }
-
-                root.Children.Add(grid);
-                if (rows.Count == 0)
-                    Text("此分类尚无入口", 13, false, true);
+                var rows = EntryRows(w, overview);
+                foreach (var entry in rows)
+                    AddRow(entry.S("name"), entry.S("group"), entry.S("icon_id", "console"), Link(entry.S("url")));
+                if (root.Children.Count == 0)
+                    Text("此分类尚无入口", 13, true);
                 break;
             }
 
             case WidgetKind.ClockWeather:
             {
-                var clock = UI.Text("", s, small ? 22 : 38);
-                clock.FontFamily = new("Segoe UI Variable Display");
+                var clock = UI.Text("", s, small ? 19 : 22, true);
+                clock.FontFamily = s.NumericFont;
                 var date = UI.Caption("", s);
                 if (small)
                 {
@@ -331,14 +310,15 @@ public static class WidgetRenderer
             {
                 var alerts = overview.Rows("alerts").Where(a => a["resolved"] == null).OrderByDescending(a => a.N("created")).ToList();
                 Text(alerts.Count > 0 ? alerts.Count + " 项需要关注" : "暂无未恢复异常", small ? 16 : 20, true);
-                foreach (var a in alerts.Take(count))
-                    Line(a.S("title"), small ? "" : Json.Updated(a.N("created")));
+                foreach (var a in alerts)
+                    AddRow(a.S("title"), Json.Updated(a.N("created")), "backup", details);
                 break;
             }
         }
 
         if (root.Children.Count == 0)
             Text("暂无可显示的数据", 13, false, true);
+        if (list) return UI.Scroll(root, s);
         root.MouseLeftButtonUp += (_, e) =>
         {
             if (!e.Handled && w.Kind != WidgetKind.Entries)

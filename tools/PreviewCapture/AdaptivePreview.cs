@@ -18,10 +18,10 @@ internal static class AdaptivePreview
   app.Startup+=async(_,_)=>{
    using var hub=new DataHub(()=>app.Settings);typeof(App).GetProperty(nameof(App.Hub))!.SetValue(app,hub);
    app.Settings.PowerSaving=true;
-   app.Settings.Widgets=[new(){Kind=WidgetKind.ClockWeather},new(){Kind=WidgetKind.NextClass},new(){Kind=WidgetKind.Device,Binding="server"},new(){Kind=WidgetKind.Device,Binding="nas-demo"},new(){Kind=WidgetKind.Website},new(){Kind=WidgetKind.News}];
+   app.Settings.Widgets=[new(){Kind=WidgetKind.ClockWeather},new(){Kind=WidgetKind.NextClass},new(){Kind=WidgetKind.Device,Binding="server"},new(){Kind=WidgetKind.Device,Binding="nas-demo"},new(){Kind=WidgetKind.Device,Binding="pc-demo"},new(){Kind=WidgetKind.Website},new(){Kind=WidgetKind.News},new(){Kind=WidgetKind.Entries}];
    await hub.StartAsync(null,true);
    foreach(var node in new[]{"server","nas-demo"})await hub.FetchAsync(DataHub.History(node,"24h"));
-   foreach(var (theme,dark,name) in new[]{("macaron",false,"widgets-light.png"),("macaron",true,"widgets-dark.png"),("industrial",true,"widgets-industrial.png")})
+   foreach(var (theme,dark,name) in new[]{("macaron",false,"widgets-light.png"),("macaron",true,"widgets-dark.png"),("industrial",true,"widgets-industrial.png"),("arknights",true,"widgets-arknights.png"),("arknights",false,"widgets-arknights-light.png")})
    {
     app.Settings.Theme=theme;app.Settings.Dark=dark;
     var screen=new Display("demo","演示屏幕",new(0,0,1920,1080),new(0,0,1920,1032),1);

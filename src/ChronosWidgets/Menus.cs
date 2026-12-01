@@ -17,7 +17,7 @@ public static class Menus
             Background = skin.Surface,
             Foreground = skin.Ink,
             FontSize = 13,
-            FontFamily = new("Segoe UI Variable Text, Microsoft YaHei UI"),
+            FontFamily = DesktopDesign.Font,
             Opacity = 1,
             BorderBrush = skin.Line,
             Padding = new(4),

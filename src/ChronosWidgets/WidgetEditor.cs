@@ -22,16 +22,12 @@ public sealed class WidgetEditor : Window
         MinWidth = 500;
         MinHeight = 450;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = skin.Canvas;
+        Background = skin.Backdrop;
         var p = new StackPanel
         {
             Margin = new(24)
         };
-        Content = new ScrollViewer
-        {
-            Content = p,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
+        Content = UI.Scroll(p, skin);
         p.Children.Add(UI.Text("设置组件", skin, 26, true));
         p.Children.Add(UI.Caption("只改变本机显示，不修改服务器数据。", skin));
         TextBox Field(string label, string value)
@@ -85,7 +81,7 @@ public sealed class WidgetEditor : Window
                 binding = Select("资讯分类", new[] { new Choice("", "全部分类") }.Concat(app.Hub.Overview.Obj("news").Obj("data").Rows("items").Select(n => n.S("category")).Distinct().Select(x => new Choice(x, x))).ToArray(), config.Binding);
                 break;
             case WidgetKind.Entries:
-                binding = Select("入口分类", new[] { new Choice("", "收藏优先"), new Choice("pinned", "仅收藏") }.Concat(app.Hub.Overview.Rows("entries").Select(n => n.S("group")).Distinct().Select(x => new Choice(x, x))).ToArray(), config.Binding);
+                binding = Select("入口分类", new[] { new Choice("", "全部入口（收藏优先）"), new Choice("pinned", "仅收藏") }.Concat(app.Hub.Overview.Rows("entries").Select(n => n.S("group")).Distinct().Select(x => new Choice(x, x))).ToArray(), config.Binding);
                 break;
         }
 

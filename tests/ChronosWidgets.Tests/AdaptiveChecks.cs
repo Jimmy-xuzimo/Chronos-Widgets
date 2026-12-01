@@ -40,6 +40,20 @@ public static class AdaptiveChecks
             var repeat=AdaptiveLayout.Plan(display,widgets,new(),Array.Empty<Rect>(),true);
             Assert(before==JsonSerializer.Serialize(widgets),"repeated adaptation changes original size");
         }
+        var mixed = new[] { WidgetKind.Device, WidgetKind.News, WidgetKind.ClockWeather,
+            WidgetKind.Device, WidgetKind.NextClass, WidgetKind.Website, WidgetKind.Entries, WidgetKind.Device }
+            .Select(kind => new WidgetConfig { Kind = kind }).ToArray();
+        foreach (var (width, height, scale) in new[] { (1280, 720, 1d), (1920, 1080, 1.5), (3840, 2160, 1.5) })
+        {
+            var bounds = new Rect(-100, 0, width, height);
+            var display = new Display("test", "fictional", bounds, bounds, scale);
+            var board = AdaptiveLayout.Plan(display, mixed, new(), Array.Empty<Rect>(), true);
+            var deviceCards = board.Items.Where(p => mixed.Any(w => w.Id == p.Id && w.Kind == WidgetKind.Device)).ToArray();
+            Assert(board.Items.Count == mixed.Length && deviceCards.Length == 3, "dashboard omits components");
+            Assert(deviceCards.Select(p => p.Pixels.Y).Distinct().Count() == 1, "three devices share one row");
+            Assert(deviceCards.Select(p => p.Pixels.Width).Distinct().Count() == 1, "device cards have equal widths");
+            Assert(board.Items.All(p => board.Budget.Contains(p.Pixels)), "dashboard exceeds budget");
+        }
         var dir=Path.Combine(Path.GetTempPath(),"chronos-migration-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         try{
             File.WriteAllText(Path.Combine(dir,"settings.json"),"{\"SchemaVersion\":1,\"Widgets\":[{\"Kind\":\"Device\",\"Binding\":\"fictional\",\"Monitor\":\"screen\",\"Locked\":true}]}");

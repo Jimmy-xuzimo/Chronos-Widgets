@@ -330,6 +330,8 @@ public sealed class App : System.Windows.Application
     {
         if (Settings.Widgets.Count > 0 && MessageBox.Show("用推荐布局替换当前组件？这只改变本机布局。", "Chronos Widgets", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
             return;
+        if (Settings.Widgets.Count > 0)
+            _arrangementUndo = Settings.Widgets.Select(w => w.Copy()).ToList();
         foreach (var window in Windows.Values)
             window.Destroy();
         Windows.Clear();
@@ -344,6 +346,8 @@ public sealed class App : System.Windows.Application
         types.AddRange(Hub.Overview.Rows("nodes").Take(3).Select(n => new WidgetConfig { Kind = WidgetKind.Device, Binding = n.S("id") }));
         types.Add(new() { Kind = WidgetKind.Website });
         types.Add(new() { Kind = WidgetKind.ClockWeather });
+        types.Add(new() { Kind = WidgetKind.News });
+        types.Add(new() { Kind = WidgetKind.Entries });
         var display = Display.All().First();
         foreach (var w in types)
         {

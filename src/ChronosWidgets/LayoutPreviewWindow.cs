@@ -15,8 +15,8 @@ public sealed class LayoutPreviewWindow : Window
     public LayoutPreviewWindow(App app)
     {
         _app=app; Title="Chronos · 屏幕布局";Width=760;Height=650;MinWidth=320;MinHeight=300;
-        Content=new ScrollViewer {Content=_body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        _body.Margin=new(24);Background=app.Skin.Canvas;FontFamily=DesktopDesign.Font;
+        Content=UI.Scroll(_body,app.Skin);
+        _body.Margin=new(24);Background=app.Skin.Backdrop;FontFamily=DesktopDesign.Font;
         UI.StyleWindow(this);Loaded+=(_,_)=>Draw();
     }
     void Draw()

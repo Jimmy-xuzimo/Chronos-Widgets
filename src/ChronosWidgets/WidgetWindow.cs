@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -15,15 +16,22 @@ public sealed class WidgetWindow : Window
 
     readonly Border _frame = new();
     WidgetConfig? _layout;
+    double _layoutScale;
+    JsonNode? _listData;
+    bool _listConnected;
+    double _listOffset;
     int _density;
     WidgetConfig Layout => _layout ?? Config;
     readonly Viewbox _viewport = new() { Stretch = Stretch.Fill, ClipToBounds = true };
     readonly Grid _root = new();
+    readonly Border _glint = new();
+    readonly System.Windows.Shapes.Line _corner = new();
     readonly Grid _header = new();
     readonly TextBlock _title = new();
     readonly ContentControl _icon = new();
     readonly ContentControl _body = new();
     readonly TextBlock _source = new();
+    readonly TextBlock _badge = new();
     readonly Border _grip = new();
     readonly Button _menuButton = new();
     DesktopAttachment? _desktop;
@@ -43,6 +51,7 @@ public sealed class WidgetWindow : Window
         MinWidth = 0;
         MinHeight = 0;
         WindowStyle = WindowStyle.None;
+        FontFamily = DesktopDesign.Font;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         ShowInTaskbar = false;
@@ -60,8 +69,25 @@ public sealed class WidgetWindow : Window
         _root.RowDefinitions.Add(new() { Height = new GridLength(32) });
         _root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         _root.RowDefinitions.Add(new() { Height = new GridLength(18) });
+        _glint.HorizontalAlignment = HorizontalAlignment.Left;
+        _glint.VerticalAlignment = VerticalAlignment.Top;
+        _glint.IsHitTestVisible = false;
+        _glint.Height = 1;
+        _glint.Width = 54;
+        _root.Children.Add(_glint);
+        _corner.Stretch = Stretch.None;
+        _corner.HorizontalAlignment = HorizontalAlignment.Right;
+        _corner.VerticalAlignment = VerticalAlignment.Top;
+        _corner.Margin = new(0, -6, -9, 0);
+        _corner.X2 = 11;
+        _corner.Y2 = 11;
+        _corner.StrokeThickness = 1;
+        _corner.IsHitTestVisible = false;
+        Panel.SetZIndex(_corner, 2);
+        _root.Children.Add(_corner);
         _header.ColumnDefinitions.Add(new() { Width = new GridLength(25) });
         _header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        _header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _header.ColumnDefinitions.Add(new() { Width = new GridLength(32) });
         _header.Children.Add(_icon);
         _icon.HorizontalAlignment = HorizontalAlignment.Left;
@@ -78,13 +104,18 @@ public sealed class WidgetWindow : Window
         _menuButton.Cursor = Cursors.Hand;
         _menuButton.ToolTip = "组件操作";
         System.Windows.Automation.AutomationProperties.SetName(_menuButton, "组件操作");
-        Grid.SetColumn(_menuButton, 2);
+        var badge = new Border { Child = _badge, VerticalAlignment = VerticalAlignment.Center, Margin = new(4, 0, 0, 0) };
+        _badge.FontSize = 11;
+        _badge.FontWeight = FontWeights.SemiBold;
+        Grid.SetColumn(badge, 2);
+        _header.Children.Add(badge);
+        Grid.SetColumn(_menuButton, 3);
         _header.Children.Add(_menuButton);
         _menuButton.Click += (_, _) => ShowMenu();
         _root.Children.Add(_header);
         Grid.SetRow(_body, 1);
         _body.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        _body.VerticalContentAlignment = VerticalAlignment.Top;
+        _body.VerticalContentAlignment = VerticalAlignment.Stretch;
         _body.ClipToBounds = true;
         _body.Margin = new(0, 4, 0, 4);
         _root.Children.Add(_body);
@@ -192,8 +223,14 @@ public sealed class WidgetWindow : Window
 
     void Changed(string path)
     {
-        if (_app.Hub.Relevant(Config, path) && IsVisible)
-            Render();
+        if (!_app.Hub.Relevant(Config, path) || !IsVisible) return;
+        if (WidgetRenderer.IsList(Config.Kind) && _density < 3 &&
+            _listConnected == _app.Hub.Connected && JsonNode.DeepEquals(_listData, ListData()))
+        {
+            UpdateSource();
+            return;
+        }
+        Render();
     }
 
     void Clock()
@@ -260,22 +297,31 @@ public sealed class WidgetWindow : Window
     public void SetPlacement(AdaptivePlacement placement, Display display)
     {
         var view = Config.Copy();
-        _density=placement.Density;
         view.Monitor=display.Id; view.X=(placement.Pixels.X-display.Work.X)/display.Scale; view.Y=(placement.Pixels.Y-display.Work.Y)/display.Scale;
         view.Width=placement.Pixels.Width/display.Scale; view.Height=placement.Pixels.Height/display.Scale;
+        if (_layout != null && _density == placement.Density && _layout.Monitor == view.Monitor &&
+            _layoutScale == display.Scale &&
+            Math.Abs(_layout.Width - view.Width) < .01 && Math.Abs(_layout.Height - view.Height) < .01)
+        {
+            _layout = view;
+            _desktop?.Place(view);
+            return;
+        }
+        _layoutScale = display.Scale;
+        _density=placement.Density;
         _layout=view;
-        double desired=Math.Min(display.Work.Width/1920,display.Work.Height/1080)/display.Scale;
-        double scale=_density>=2?1:Math.Max(1,Math.Min(desired,Math.Min(view.Width/160,view.Height/144)));
+        // DPI already scales WPF text. Give wide/high-resolution cards a
+        // larger viewport instead of enlarging the typography a second time.
         _header.Visibility=_density>=3?Visibility.Collapsed:Visibility.Visible;
-        _root.RowDefinitions[0].Height=new GridLength(_density>=3?0:_density>=2?20:_density==1?26:32);
-        _root.RowDefinitions[2].Height=new GridLength(_density>0?0:18);
-        _source.Visibility=_density>0?Visibility.Collapsed:Visibility.Visible;
-        _frame.Padding=_density>=2?new Thickness(3):_density==1?new Thickness(6,4,6,4):new Thickness(12,8,12,10);
-        _body.Margin=_density>=2?new Thickness(0):new Thickness(0,4,0,4);
+        _root.RowDefinitions[0].Height=new GridLength(_density>=3?0:_density>=2?20:26);
+        _root.RowDefinitions[2].Height=new GridLength(0);
+        _source.Visibility=Visibility.Collapsed;
+        _frame.Padding=_density>=2?new Thickness(3):_density==1?new Thickness(6,5,6,5):new Thickness(9,6,9,6);
+        _body.Margin=_density>=2?new Thickness(0):new Thickness(0,3,0,2);
         _title.FontSize=_density>=2?10:12;
-        _header.ColumnDefinitions[0].Width=new GridLength(_density>=2?18:25);
-        _header.ColumnDefinitions[2].Width=new GridLength(_density>=2?18:32);
-        _frame.Width=Math.Max(1,view.Width/scale-10); _frame.Height=Math.Max(1,view.Height/scale-10);
+        _header.ColumnDefinitions[0].Width=new GridLength(_density>=2?18:24);
+        _header.ColumnDefinitions[3].Width=new GridLength(_density>=2?18:26);
+        _frame.Width=Math.Max(1,view.Width-10); _frame.Height=Math.Max(1,view.Height-10);
         Width=view.Width; Height=view.Height;
         _desktop?.Place(view); ApplySkin(); Render(); Opacity=1;
     }
@@ -298,7 +344,11 @@ public sealed class WidgetWindow : Window
         Render();
     }
 
-    public void RestoreDesktop() => Apply(true);
+    public void RestoreDesktop()
+    {
+        _desktop?.Apply(Config.Topmost, Config.ClickThrough);
+        if (_layout != null) _desktop?.Place(_layout);
+    }
     public void MaintainDesktopLayer() => _desktop?.MaintainDesktopLayer();
     public void SetVisible(bool visible)
     {
@@ -320,25 +370,32 @@ public sealed class WidgetWindow : Window
         Close();
     }
 
-    public Skin Skin => new(Config.Theme ?? _app.Settings.Theme, Config.Dark ?? _app.Settings.Dark);
+    public Skin Skin => new Skin(Config.Theme ?? _app.Settings.Theme, Config.Dark ?? _app.Settings.Dark).ForWidget(Config.Kind);
 
     void ApplySkin()
     {
         var s = Skin;
         _frame.Background = s.Card(Config.Transparency ?? _app.Settings.Transparency);
-        _frame.BorderBrush = s.Dark ? UI.Brush("#537183A0") : UI.Brush("#DFFFFFFF");
-        double transparency = Config.Transparency ?? _app.Settings.Transparency;
-        _root.Effect = transparency >= 60 && !_app.Settings.PowerSaving ? new DropShadowEffect
+        _frame.BorderBrush = s.Line;
+        _frame.CornerRadius = new(s.Radius);
+        _root.Background = s.Tactical ? s.TacticalGrid() : null;
+        _glint.Background = s.Tactical ? s.Accent : new LinearGradientBrush(
+            Skin.Mix(s.Surface.Color, s.Accent.Color, .48), Colors.Transparent, 0);
+        _glint.Visibility = _density >= 2 ? Visibility.Collapsed : Visibility.Visible;
+        _corner.Visibility = s.Tactical && _density < 2 ? Visibility.Visible : Visibility.Collapsed;
+        _corner.Stroke = s.Line;
+        if (s.Tactical && _density < 2 && double.IsFinite(_frame.Width) && double.IsFinite(_frame.Height))
         {
-            Color = s.Dark ? Colors.Black : Colors.White,
-            ShadowDepth = 0,
-            BlurRadius = 3,
-            Opacity = .9
+            double w = _frame.Width, h = _frame.Height;
+            _frame.Clip = new PathGeometry(new[]
+            {
+                new PathFigure(new Point(0, 0),
+                    new[] { new PolyLineSegment(new Point[] { new(w - 11, 0), new(w, 11), new(w, h), new(0, h) }, true) }, true)
+            });
         }
-
-        : null;
-        _frame.CornerRadius = new(s.Industrial ? 5 : 20);
-        _frame.Effect = _app.Settings.PowerSaving || s.Industrial ? null : new DropShadowEffect
+        else
+            _frame.Clip = null;
+        _frame.Effect = _app.Settings.PowerSaving || s.Industrial || s.Tactical ? null : new DropShadowEffect
         {
             BlurRadius = 5,
             ShadowDepth = 2,
@@ -349,7 +406,13 @@ public sealed class WidgetWindow : Window
         _title.Text = Config.Title != "" ? Config.Title : WidgetConfig.Name(Config.Kind);
         _menuButton.Foreground = s.Muted;
         _source.Foreground = s.Muted;
-        _icon.Content = UI.Icon(UI.IconFor(Config.Kind), s, 18);
+        _badge.Foreground = s.Accent;
+        _icon.Content = new Border
+        {
+            Child = UI.Icon(UI.IconFor(Config.Kind), s, _density >= 2 ? 10 : 13),
+            Width = _density >= 2 ? 15 : 19, Height = _density >= 2 ? 15 : 19,
+            Background = s.Tint, CornerRadius = new(Math.Max(1, s.ControlRadius - 2))
+        };
         _grip.Visibility = Config.Locked ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -358,9 +421,35 @@ public sealed class WidgetWindow : Window
         var s = Skin;
         _title.Text = WidgetRenderer.Title(Config, _app.Hub);
         var render = Config.Copy(); render.Width = _frame.Width; render.Height = _frame.Height;
-        _body.Content = _density>=2 ? WidgetRenderer.BuildMicro(render,_app.Hub,s,()=>_app.OpenDetails(Config),_density>=3) : WidgetRenderer.Build(render, _app.Hub, s, () => _app.OpenDetails(Config));
+        if (_body.Content is ScrollViewer previous)
+            _listOffset = previous.VerticalOffset;
+        bool list = WidgetRenderer.IsList(Config.Kind);
+        _listConnected = _app.Hub.Connected;
+        _listData = list ? ListData()?.DeepClone() : null;
+        var content = _density >= 3 || (_density == 2 && !list)
+            ? WidgetRenderer.BuildMicro(render, _app.Hub, s, () => _app.OpenDetails(Config), _density >= 3)
+            : WidgetRenderer.Build(render, _app.Hub, s, () => _app.OpenDetails(Config));
+        _body.Content = content;
+        if (content is ScrollViewer next)
+            next.ScrollToVerticalOffset(_listOffset);
+        UpdateSource();
+    }
+
+    JsonNode? ListData() => _app.Hub.Overview[Config.Kind switch
+    {
+        WidgetKind.Today => "calendar",
+        WidgetKind.Website => "services",
+        WidgetKind.Projects => "github",
+        WidgetKind.News => "news",
+        WidgetKind.Entries => "entries",
+        _ => "alerts"
+    }];
+
+    void UpdateSource()
+    {
         _source.Text = Config.ClickThrough ? "鼠标穿透 · 从托盘恢复" : _app.Hub.Provenance(Config);
-        _title.ToolTip = _title.Text;
+        _title.ToolTip = _title.Text + "\n" + _source.Text;
+        _badge.Text = _density >= 2 ? "" : WidgetRenderer.Counter(Config, _app.Hub);
     }
 
     void ShowMenu()
